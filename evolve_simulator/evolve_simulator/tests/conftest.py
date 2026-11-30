@@ -107,8 +107,10 @@ def campi(doc):
 
 def call(client, action, body, headers):
     response = client.post("/rest/api/v1/" + action, json=body, headers=headers)
-    assert response.status_code == 200
-    return response.get_json()
+    data = response.get_json()
+    # As real Evolve: generic error (EsitoChiamata 1) comes with HTTP 500
+    assert response.status_code == (500 if data["EsitoChiamata"] == 1 else 200)
+    return data
 
 
 def run_workflow(client):

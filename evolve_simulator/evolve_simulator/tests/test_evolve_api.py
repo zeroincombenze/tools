@@ -100,6 +100,17 @@ def test_workflow_self_invoice(client, headers):
     run_workflow(client)
     assert call(client, "Cerca", cerca_request(1), headers)["Documenti"] == []
     docs = call(client, "Cerca", cerca_request(2, "AUTO/0001"), headers)["Documenti"]
+    # Cerca on in archive has not TipoDocumento (as real Evolve): see Recupera
+    uid = campi(docs[0])["Uid"]
+    req = {
+        "Documento": {
+            "IdAzienda": 7,
+            "IdArchivio": 2,
+            "CampiDinamici": [{"Nome": "Uid", "Valore": uid}],
+        },
+        "Recupera": 2,
+    }
+    docs = call(client, "Recupera", req, headers)["Documenti"]
     assert campi(docs[0])["TipoDocumento"] == "TD17"
 
 

@@ -3,23 +3,31 @@
 # License LGPL-3.0-or-later (https://www.gnu.org/licenses/lgpl).
 """Evolve REST API: Cerca, Salva, Recupera.
 
-Every call is a POST with a JSON body; the reply is always HTTP 200 with
-EsitoChiamata = 0 (ok), 1 (error) or 2 (authentication error).
+Every call is a POST with a JSON body; the reply has EsitoChiamata = 0 (ok),
+1 (error) or 2 (authentication error).
+
+The reply is typed as the original Evolve (ASP.NET Web API) does:
+- non ASCII chars as raw UTF-8, compact separators, no trailing newline;
+- keys in Evolve order, not sorted;
+- EsitoChiamata = 1 comes with HTTP 500 and Content-Type without charset,
+  plus ErrorStack and ErrorInnerExceptions.
 """
 
 import hashlib
+import json
 import logging
 import re
-import uuid
 from base64 import b64decode
 from datetime import datetime
+from decimal import Decimal
 
 import binascii
-from flask import Blueprint, abort, current_app, jsonify, request
+from flask import Blueprint, Response, abort, current_app, request
 
 from .. import workflow
 from ..auth import AuthError, check_authorization
 from ..models import Call, Client, Document, session_scope
+from ..models.document import new_uid
 from ..xmlinfo import normalize_date, parse_invoice
 
 _logger = logging.getLogger(__name__)
@@ -31,6 +39,64 @@ ESITO_ERROR = 1
 ESITO_AUTH = 2
 
 DATE_FIELDS = ("DataFattura", "DataCaricamento", "DataRicezione", "DataDownload")
+FILTER_FIELDS = (
+    "Uid",
+    "NumeroFattura",
+    "DataFattura",
+    "TipoDocumento",
+    "NomeFile",
+    "DataCaricamento",
+    "StatoInvioSdi",
+    "StatoFattura",
+    "IdentificativoSdi",
+    "DataRicezione",
+    "DataDownload",
+    "Note",
+    "Mittente",
+    "MittentePartitaIva",
+    "Destinatario",
+    "DestinatarioPartitaIva",
+    "CodiceUfficio",
+    "Imponibile",
+    "Valuta",
+)
+CRITERI = ("=", "<>", "!=", ">", ">=", "<", "<=", "like", "contiene")
+CRITERI += ("nullo", "non nullo", "nonnullo", "not null")
+CT_OK = "application/json; charset=utf-8"
+CT_ERROR = "application/json"
+# Real Evolve replies with a .NET stack trace: simulated one line stack
+ERROR_STACK = (
+    "   in Evolve.CertDoc.WebApi.API.v1Controller.%s(Richiesta%s param)"
+    " in C:\\Git\\CertDoc.WebApi\\Evolve.CertDoc.WebApi\\API\\v1Controller.cs"
+)
+
+
+DECIMAL_MARK = "\x00D:"
+DECIMAL_RE = re.compile(r'"\\u0000D:(-?\d+(?:\.\d+)?)"')
+
+
+def _decimal(value):
+    if isinstance(value, Decimal):
+        # Amounts are numbers with fixed decimals (47.90): marked, fixed below
+        return DECIMAL_MARK + str(value)
+    raise TypeError("%r is not JSON serializable" % value)
+
+
+def evolve_response(data, status=200, content_type=CT_OK):
+    """JSON reply typed as the original Evolve"""
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=_decimal)
+    body = DECIMAL_RE.sub(r"\1", body)
+    return Response(body.encode("utf-8"), status=status, content_type=content_type)
+
+
+def error_response(action, esito, message):
+    data = {"EsitoChiamata": esito, "ErrorMessage": message}
+    if esito == ESITO_AUTH:
+        # Authentication error format not yet observed on real Evolve
+        return evolve_response(data, content_type=CT_ERROR)
+    data["ErrorStack"] = ERROR_STACK % (action, action)
+    data["ErrorInnerExceptions"] = ""
+    return evolve_response(data, status=500, content_type=CT_ERROR)
 
 
 def decode_base64(value):
@@ -81,6 +147,21 @@ def _campi(documento):
     return res
 
 
+def _check_filtro(filtro, archive, config):
+    name = filtro.get("NomeCampo")
+    # Real Evolve: DataCaricamento is not a filter of the out archive
+    if name not in FILTER_FIELDS or (
+        name == "DataCaricamento" and archive == config["ARCHIVE_OUT"]
+    ):
+        raise EvolveError(
+            "Filtro di ricerca [%s] non abilitato o assente nel archivio." % name
+        )
+    criterio = (filtro.get("Criterio") or "=").strip()
+    if criterio.lower() not in CRITERI:
+        # Real Evolve puts the criterio into a SQL statement
+        raise EvolveError("Sintassi non corretta in prossimità di '%s'." % criterio[:1])
+
+
 def _match(values, filtro):
     name = filtro.get("NomeCampo")
     criterio = (filtro.get("Criterio") or "=").strip().lower()
@@ -116,17 +197,24 @@ def do_cerca(db, config, client, data, archive):
     filtri = data.get("Filtri") or []
     if not isinstance(filtri, list):
         raise EvolveError("Filtri deve essere una lista")
+    for filtro in filtri:
+        if not isinstance(filtro, dict):
+            raise EvolveError("Filtri deve essere una lista di filtri")
+        _check_filtro(filtro, archive, config)
     docs = (
         db.query(Document)
         .filter(Document.archive == archive, Document.company_id == client.company_id)
         .order_by(Document.loaded_at, Document.id)
         .all()
     )
+    inbound = archive == config["ARCHIVE_IN"]
     res = []
     for doc in docs:
-        values = {c["Nome"]: c["Valore"] for c in doc.campi_dinamici()}
+        campi = doc.campi_dinamici(inbound=inbound)
+        values = {c["Nome"]: c["Valore"] for c in campi}
         if all(_match(values, f) for f in filtri):
-            res.append(doc.to_evolve())
+            # Real Evolve Cerca on in archive shows only its own fields
+            res.append(doc.to_evolve(inbound=inbound, extra=False))
     return {"Documenti": res}, "%d documenti" % len(res)
 
 
@@ -155,7 +243,7 @@ def do_salva(db, config, client, data, archive):
         raise EvolveError("Hash del file non corrispondente")
     info = parse_invoice(content, file.get("Nome"))
     doc = Document(
-        uid=uuid.uuid4().hex,
+        uid=new_uid(),
         company_id=client.company_id,
         archive=archive,
         number=number,
@@ -193,8 +281,9 @@ def do_recupera(db, config, client, data, archive):
     if archive == config["ARCHIVE_IN"]:
         doc.downloaded_at = datetime.now()
         db.commit()
+    # Recupera on in archive: real fields, then NomeFile & C. used by Odoo
     return {
-        "Documenti": [doc.to_evolve()],
+        "Documenti": [doc.to_evolve(inbound=archive == config["ARCHIVE_IN"])],
         "Files": [doc.to_file()],
     }, "Recuperato %s" % uid
 
@@ -254,13 +343,16 @@ def evolve_call(action):
                 config["ARCHIVE_IN"],
                 config["ARCHIVE_SENT"],
             ):
-                raise EvolveError("Archivio %s inesistente" % archive)
+                raise EvolveError(
+                    "Non si dispone del permesso View"
+                    " [Az: %s - Ar: %s - ItemType: Archivio]" % (company_id, archive)
+                )
             workflow.advance(db, config)
             result, message = ACTIONS[action](db, config, client, data, archive)
         except EvolveError as e:
             _logger.info("Evolve.%s -> %s %s", action, e.esito, e.message)
             _log(db, action, client_id, archive, e.esito, e.message)
-            return jsonify({"EsitoChiamata": e.esito, "ErrorMessage": e.message})
+            return error_response(action, e.esito, e.message)
         _log(db, action, client_id, archive, ESITO_OK, message)
         result["EsitoChiamata"] = ESITO_OK
-        return jsonify(result)
+        return evolve_response(result)

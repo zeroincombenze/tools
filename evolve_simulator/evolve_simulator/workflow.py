@@ -19,6 +19,7 @@ from base64 import b64encode
 from datetime import datetime, timedelta
 
 from .models import Client, Document
+from .models.document import new_uid
 from .xmlinfo import normalize_date, parse_invoice
 
 STATE_STAGED = "Il documento è in fase di invio"
@@ -139,7 +140,7 @@ def inbound_document(db, config, content, file_name=None, company_id=None, now=N
         client = db.query(Client).first()
         company_id = client.company_id if client else 1
     doc = Document(
-        uid=uuid.uuid4().hex,
+        uid=new_uid(),
         company_id=int(company_id),
         archive=config["ARCHIVE_IN"],
         number=info["number"],

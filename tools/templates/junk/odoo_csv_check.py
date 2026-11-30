@@ -4,13 +4,31 @@
 # License LGPL-3.0-or-later (https://www.gnu.org/licenses/lgpl).
 """Controllo di coerenza dei file CSV da importare in Odoo 18.0.
 
-I file han,o nome  {NOME}_[0|1]_{YYYYmmdd}_{HHMM}.csv  con separatore "|";
+I file hanno nome  {NOME}_[0|1]_{YYYYmmdd}_{HHMM}.csv  con separatore "|";
 per ogni {NOME} viene esaminato solo il file più recente.
 
 Le relazioni tra nomi esterni e nomi Odoo vengono da tre file:
 - dirmap: {NOME} file -> modello Odoo, colonna chiave (counterpart_pk)
 - mapper: colonna del file -> campo Odoo, default, obbligatorietà (req)
 - campi Odoo 18.0: modello, campo -> tipo (ttype), modello relazionato
+
+Prima dei controlli alcune sezioni del file di configurazione riscrivono i file
+dati (l'originale resta in {file}.bak, copiato una volta sola). Ordine di
+esecuzione:
+
+1. [add_missing]   aggiunge al file di destinazione i codici di un file di origine
+                   assenti dai file di ricerca (nome esatto o con prefisso)
+2. [copy_missing]  copia nel file di destinazione i record dei file di origine
+                   (es. _VARIANTI_BLASER_KG*, con "_" iniziale: non sono file da
+                   importare) il cui codice manca dai file di ricerca (nome
+                   esatto); le colonne si abbinano per nome, dest=origine ne
+                   forza una (CODICE=CODICE_RIDIX)
+3. [drop_present]  toglie dal file i record il cui valore di colonna è già nella
+                   colonna dei file di ricerca (nome esatto)
+4. [duplicate]     duplica i record con un dato valore di colonna, cambiandolo
+5. [iban], [fix] e [fill_missing], [drop_duplicates], codice IVA di [vat_match]
+
+La sintassi di ogni sezione è descritta nei commenti di odoo_csv_check.ini.
 
 Uso:
     odoo_csv_check.py -c config.ini [-o report.pdf|.md|.xlsx|.ods]
@@ -33,7 +51,7 @@ try:  # facoltativo: verifica delle partite IVA estere
 except ImportError:
     get_cc_module = None
 
-__version__ = "18.0.0.1.13"
+__version__ = "18.0.0.1.15"
 
 # Nome file conforme alla specifica (il separatore prima della data può
 # essere "_" o "-"); i nomi che non lo rispettano vengono segnalati.
@@ -622,6 +640,72 @@ class Config:
                         raise SystemExit(
                             "[duplicate] %s: atteso 'valore -> nuovo valore'" % key)
                     self.duplicate.append((name, normalize_header(col), old, new))
+        # [copy_missing] {GLOB}, ...{GLOB}.colonna = {NOME}, ...: colonna ->
+        # {NOME}: dest=origine, ...: come [add_missing], ma i record dei file
+        # di origine (nome file con * e ?) il cui valore della colonna manca
+        # dalla colonna dei file di ricerca (nome esatto) sono copiati interi
+        # nel file di destinazione, colonna per nome; dest=origine forza una
+        # colonna (es. CODICE=CODICE_RIDIX)
+        self.copy_missing = []
+        if cp.has_section("copy_missing"):
+            for key, value in cp.items("copy_missing"):
+                globs, _sep, col = key.rpartition(".")
+                search, _sep, target = value.partition("->")
+                s_names, _sep, s_col = search.rpartition(":")
+                t_name, _sep, t_cols = target.partition(":")
+                if not (
+                    split_list(globs)
+                    and col.strip()
+                    and split_list(s_names)
+                    and s_col.strip()
+                    and t_name.strip()
+                ):
+                    raise SystemExit(
+                        "[copy_missing] %s: atteso '{NOME}, ...: colonna -> "
+                        "{NOME}[: colonna=origine, ...]'" % key
+                    )
+                self.copy_missing.append(
+                    (
+                        split_list(globs),
+                        normalize_header(col.strip()),
+                        split_list(s_names),
+                        normalize_header(s_col.strip()),
+                        t_name.strip(),
+                        # colonna destinazione -> colonna origine
+                        {
+                            normalize_header(d.strip()): o.strip()
+                            for d, _sep, o in (
+                                c.partition("=") for c in re.split(r"[,;]", t_cols)
+                            )
+                            if d.strip() and o.strip()
+                        },
+                    )
+                )
+        # [drop_present] {NOME}.colonna = {NOME}, ...: colonna: i record del
+        # file il cui valore della colonna è già nella colonna di uno dei file
+        # indicati (nome esatto) sono tolti dal file
+        self.drop_present = []
+        if cp.has_section("drop_present"):
+            for key, value in cp.items("drop_present"):
+                name, _sep, col = key.rpartition(".")
+                s_names, _sep, s_col = value.rpartition(":")
+                if not (
+                    name.strip()
+                    and col.strip()
+                    and split_list(s_names)
+                    and s_col.strip()
+                ):
+                    raise SystemExit(
+                        "[drop_present] %s: atteso '{NOME}, ...: colonna'" % key
+                    )
+                self.drop_present.append(
+                    (
+                        name.strip(),
+                        normalize_header(col.strip()),
+                        split_list(s_names),
+                        normalize_header(s_col.strip()),
+                    )
+                )
         self.selections = {}
         if cp.has_section("selection"):
             for key, values in cp.items("selection"):
@@ -986,6 +1070,7 @@ class Checker:
         self._models_with_data = set()
         self.lookup_files = {}  # [lookup_only]: {NOME} -> file di soli valori
         self.fix_issues = {}  # [fix]: {NOME} -> segnalazioni delle correzioni
+        self.copy_sources = set()  # [copy_missing]: {NOME} dei file di origine
         self.iban_issues = {}  # [iban]: {NOME} -> segnalazioni della correzione
         self.dirmap_of = {
             name: maps.resolve(name, cfg.prefix_match, cfg.alias) for name in files}
@@ -1503,6 +1588,209 @@ class Checker:
                     ", … (altri %d)" % (len(codes) - ADD_MISSING_SHOWN)
                     if len(codes) > ADD_MISSING_SHOWN else "")))
             done.append((target, len(missing)))
+        return done
+
+    def copy_missing(self):
+        """[copy_missing]: copia nel file di destinazione i record dei file di
+        origine il cui valore della colonna codice non è nella colonna dei file
+        di ricerca. I file di ricerca e di destinazione sono per nome esatto
+        (non per prefisso: gli origine ne hanno il nome come prefisso). Ogni
+        colonna di destinazione riceve la colonna omonima dell'origine, o
+        quella indicata con dest=origine; le altre restano vuote.
+        Restituisce [(NOME destinazione, record aggiunti)]"""
+        done = []
+        for globs, col, s_names, s_col, t_name, t_cols in self.cfg.copy_missing:
+            rule = "[copy_missing] %s.%s" % (", ".join(globs), col)
+            if t_name not in self.files:
+                continue  # file di destinazione non presente: niente da fare
+            sources = [
+                n
+                for n in sorted(self.files)
+                if n != t_name
+                and any(fnmatch.fnmatchcase(n.upper(), g.upper()) for g in globs)
+            ]
+            self.copy_sources.update(sources)
+            if not sources:
+                continue
+            path = self.files[t_name]
+            issues = self.fix_issues.setdefault(t_name, [])
+            raw_header = next(
+                (v for _n, v, _e in read_data_file(path, self.cfg.encoding)), []
+            )
+            header = [normalize_header(h) for h in raw_header]
+            absent = [c for c in t_cols if c not in header]
+            if absent:
+                issues.append(
+                    Issue(
+                        "-",
+                        absent[0],
+                        "%s: colonna assente nel file, nessun record aggiunto" % rule,
+                    )
+                )
+                continue
+            known = set()
+            for s_name in s_names:
+                if s_name not in self.files:
+                    continue
+                values = self.column_values(s_name, s_col)
+                if values is None:
+                    self.fix_issues.setdefault(s_name, []).append(
+                        Issue("-", s_col, "%s: colonna assente nel file" % rule)
+                    )
+                    continue
+                known.update(self.norm_key(v) for v in values)
+            lines, codes, empty = [], [], set(header)
+            for source in sources:
+                head = None
+                for _lineno, values, error in read_data_file(
+                    self.files[source], self.cfg.encoding
+                ):
+                    if head is None:
+                        head = [normalize_header(h) for h in values]
+                        code_ix = match_header(head, col)
+                        if code_ix is None:
+                            issues.append(
+                                Issue(
+                                    "-",
+                                    col,
+                                    "%s: colonna assente in %s" % (rule, source),
+                                )
+                            )
+                            break
+                        ixs = [match_header(head, t_cols.get(h, h)) for h in header]
+                        empty &= {h for h, ix in zip(header, ixs) if ix is None}
+                        continue
+                    if error or len(values) != len(head):
+                        continue
+                    code = unquote(values[code_ix])
+                    if not code or self.norm_key(code) in known:
+                        continue
+                    known.add(self.norm_key(code))
+                    lines.append(
+                        "|".join(values[ix] if ix is not None else "" for ix in ixs)
+                    )
+                    codes.append(code)
+            if not lines:
+                continue
+            with open(path, encoding=self.cfg.encoding, newline="") as fd:
+                text = fd.read()
+            eol = "\r\n" if "\r\n" in text else "\n"
+            backup = path + ".bak"
+            if not os.path.exists(backup):
+                shutil.copy2(path, backup)
+            if text and not text.endswith(("\n", "\r")):
+                text += eol
+            with open(
+                path, "w", encoding=self.cfg.encoding.replace("-sig", ""), newline=""
+            ) as fd:
+                fd.write(text + eol.join(lines) + eol)
+            issues.append(
+                Issue(
+                    "-",
+                    "-",
+                    "%s: %d record aggiunti da %s perché assenti da %s%s "
+                    "(originale in %s)"
+                    % (
+                        rule,
+                        len(lines),
+                        ", ".join(sources),
+                        ", ".join(s_names),
+                        (
+                            "; colonne rimaste vuote: %s" % ", ".join(sorted(empty))
+                            if empty
+                            else ""
+                        ),
+                        os.path.basename(backup),
+                    ),
+                    detail=", ".join(codes[:ADD_MISSING_SHOWN])
+                    + (
+                        ", … (altri %d)" % (len(codes) - ADD_MISSING_SHOWN)
+                        if len(codes) > ADD_MISSING_SHOWN
+                        else ""
+                    ),
+                )
+            )
+            done.append((t_name, len(lines)))
+        return done
+
+    def drop_present(self):
+        """[drop_present]: toglie dal file i record il cui valore della colonna
+        compare nella colonna di uno dei file di ricerca (nome esatto); i record
+        con la colonna vuota o con errori di lettura restano. L'originale è
+        copiato in .bak (una volta sola). Restituisce [(NOME, record tolti)]"""
+        done = []
+        for name, col, s_names, s_col in self.cfg.drop_present:
+            rule = "[drop_present] %s.%s" % (name, col)
+            if name not in self.files:
+                continue
+            path = self.files[name]
+            issues = self.fix_issues.setdefault(name, [])
+            records = list(read_data_file(path, self.cfg.encoding))
+            if not records:
+                continue
+            header = [normalize_header(h) for h in records[0][1]]
+            if col not in header:
+                issues.append(Issue("-", col, "%s: colonna assente nel file" % rule))
+                continue
+            ix = header.index(col)
+            known = set()
+            for s_name in s_names:
+                if s_name == name or s_name not in self.files:
+                    continue
+                values = self.column_values(s_name, s_col)
+                if values is None:
+                    self.fix_issues.setdefault(s_name, []).append(
+                        Issue("-", s_col, "%s: colonna assente nel file" % rule)
+                    )
+                    continue
+                known.update(self.norm_key(v) for v in values)
+            kept = ["|".join(records[0][1])]
+            removed = []
+            for lineno, values, error in records[1:]:
+                value = (
+                    unquote(values[ix])
+                    if not error and len(values) == len(header)
+                    else ""
+                )
+                if value and self.norm_key(value) in known:
+                    removed.append(
+                        Issue(
+                            lineno,
+                            col,
+                            "%s: record rimosso, valore già in %s (riga del file .bak)"
+                            % (rule, ", ".join(s_names)),
+                            value=value,
+                        )
+                    )
+                else:
+                    kept.append("|".join(values))
+            if not removed:
+                continue
+            with open(path, encoding=self.cfg.encoding, newline="") as fd:
+                eol = "\r\n" if "\r\n" in fd.read() else "\n"
+            backup = path + ".bak"
+            if not os.path.exists(backup):
+                shutil.copy2(path, backup)
+            with open(
+                path, "w", encoding=self.cfg.encoding.replace("-sig", ""), newline=""
+            ) as fd:
+                fd.write(eol.join(kept) + eol)
+            issues.append(
+                Issue(
+                    "-",
+                    col,
+                    "%s: %d record rimossi perché il valore è già in %s "
+                    "(originale in %s)"
+                    % (
+                        rule,
+                        len(removed),
+                        ", ".join(s_names),
+                        os.path.basename(backup),
+                    ),
+                )
+            )
+            issues.extend(removed)
+            done.append((name, len(removed)))
         return done
 
     def duplicate_records(self):
@@ -3172,6 +3460,23 @@ def main(argv=None):
     for name, num in checker.add_missing():  # prima di ogni altra operazione
         print("%-28s %d record aggiunti a %s" % (
             "[add_missing]:", num, os.path.basename(files[name])))
+    for name, num in checker.copy_missing():  # insieme ad [add_missing]
+        print(
+            "%-28s %d record copiati in %s"
+            % ("[copy_missing]:", num, os.path.basename(files[name]))
+        )
+    for name, num in checker.drop_present():  # dopo [copy_missing]
+        print(
+            "%-28s %d record rimossi da %s"
+            % ("[drop_present]:", num, os.path.basename(files[name]))
+        )
+    # i file di origine di [copy_missing] (es. _VARIANTI_BLASER_KG, assenti in
+    # dirmap) non sono file da importare
+    for name in sorted(checker.copy_sources):
+        if name in files and not maps.resolve(name, cfg.prefix_match, cfg.alias)[0]:
+            skipped.append(
+                (os.path.basename(files.pop(name)), "origine di [copy_missing]")
+            )
     for name, num in checker.duplicate_records():  # insieme ad [add_missing]
         print("%-28s %d record duplicati in %s" % (
             "[duplicate]:", num, os.path.basename(files[name])))

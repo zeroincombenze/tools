@@ -1,17 +1,39 @@
 # -*- coding: utf-8 -*-
 # Copyright 2026 Zeroincombenze srls <https://www.zeroincombenze.it>
 # License LGPL-3.0-or-later (https://www.gnu.org/licenses/lgpl).
+import uuid
+from base64 import b64decode
 from datetime import datetime
 
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
 
+from ..xmlinfo import parse_inbound
 from .db import Base
 
 DATETIME_FMT = "%Y-%m-%dT%H:%M:%S"
+# CampiDinamici of the in archive, in the order of the real Evolve Cerca answer
+INBOUND_FIELDS = (
+    "Uid",
+    "NumeroFattura",
+    "DataFattura",
+    "Mittente",
+    "MittentePartitaIva",
+    "Destinatario",
+    "DestinatarioPartitaIva",
+    "CodiceUfficio",
+    "Imponibile",
+    "Valuta",
+    "DataRicezione",
+)
 
 
 def fmt_datetime(value):
     return value.strftime(DATETIME_FMT) if value else None
+
+
+def new_uid():
+    """Evolve Uid is an upper case GUID, i.e. 0EA5D2D7-97A8-42C2-92A3-A2F1B3BCFDA0"""
+    return str(uuid.uuid4()).upper()
 
 
 class Document(Base):
@@ -25,7 +47,7 @@ class Document(Base):
     __tablename__ = "documents"
 
     id = Column(Integer, primary_key=True)
-    uid = Column(String(32), nullable=False, index=True)
+    uid = Column(String(36), nullable=False, index=True)
     company_id = Column(Integer, nullable=False, index=True)
     archive = Column(Integer, nullable=False, index=True)
     number = Column(String(64), index=True)
@@ -47,8 +69,22 @@ class Document(Base):
     next_step_at = Column(DateTime)
     outcome = Column(String(128))
 
-    def campi_dinamici(self):
-        """Evolve dynamic fields, as returned by Cerca / Salva / Recupera"""
+    def inbound_values(self):
+        """Fields read from the e-bill xml (in archive), cached on the instance"""
+        if not hasattr(self, "_inbound_values"):
+            try:
+                content = b64decode(self.file_bytes or "")
+            except ValueError:
+                content = b""
+            self._inbound_values = parse_inbound(content, self.file_name)
+        return self._inbound_values
+
+    def campi_dinamici(self, inbound=False, extra=True):
+        """Evolve dynamic fields, as returned by Cerca / Salva / Recupera.
+
+        inbound: in archive document, fields and order of the real Evolve;
+        extra: with inbound, append the other simulator fields after them.
+        """
         values = [
             ("Uid", self.uid),
             ("NumeroFattura", self.number),
@@ -63,13 +99,21 @@ class Document(Base):
             ("DataDownload", fmt_datetime(self.downloaded_at)),
             ("Note", self.note),
         ]
+        if inbound:
+            known = dict(values)
+            known.update(self.inbound_values())
+            values = [(k, known[k]) for k in INBOUND_FIELDS]
+            if extra:
+                values += [(k, v) for k, v in known.items() if k not in INBOUND_FIELDS]
         return [{"Nome": k, "Valore": v} for k, v in values if v is not None]
 
-    def to_evolve(self):
+    def to_evolve(self, inbound=False, extra=True):
+        # Same keys, in the same order, of the real Evolve answer
         return {
-            "Uid": self.uid,
+            "CampiDinamici": self.campi_dinamici(inbound=inbound, extra=extra),
+            "ID": self.id,
+            "IdAzienda": self.company_id,
             "IdArchivio": self.archive,
-            "CampiDinamici": self.campi_dinamici(),
         }
 
     def to_file(self):
