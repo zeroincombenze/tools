@@ -23,7 +23,7 @@ from openpyxl import load_workbook
 
 from python_plus import unicodes
 
-__version__ = "2.0.27"
+__version__ = "2.0.28"
 
 
 class Z0bugOdoo(object):

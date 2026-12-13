@@ -18,7 +18,7 @@ except IOError:
 
 setup(
     name=name,
-    version="2.0.27",
+    version="2.0.28",
     description="Odoo testing framework",
     long_description=long_description,
     classifiers=[
@@ -76,7 +76,6 @@ setup(
     entry_points={
         "console_scripts": [
             "z0bug-odoo-info = z0bug_odoo.scripts.main:internal_main",
-            "z0bug-module-rename = z0bug_odoo.scripts.module_rename:main",
             # "travis_run_tests = z0bug_odoo.travis.travis_run_tests:main",
         ]
     },

@@ -1,3 +1,9 @@
+2.1.1 (2026-12-13)
+~~~~~~~~~~~~~~~~~~
+
+* [IMP] rename_odoo_module: new version, moved from z0bug_odoo: works with Odoo 10.0 to 20.0,
+  needs only psycopg2, reads the couples from [steady_migration] of the Odoo config file
+
 2.1.0 (2026-05-16)
 ~~~~~~~~~~~~~~~~~~
 

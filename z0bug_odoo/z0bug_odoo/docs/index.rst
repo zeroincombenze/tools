@@ -1,10 +1,10 @@
 .. z0bug_odoo documentation master file, created by
-   gen_readme.py on 2026-12-13 20:48:20
+   gen_readme.py on 2026-12-13 21:14:44
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
 ===========================================
-Welcome to z0bug_odoo 2.0.27 documentation!
+Welcome to z0bug_odoo 2.0.28 documentation!
 ===========================================
 
 .. toctree::
@@ -36,10 +36,10 @@ Welcome to z0bug_odoo 2.0.27 documentation!
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.27/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.28/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.27/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.28/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

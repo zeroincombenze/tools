@@ -1,5 +1,5 @@
 ================
-odoo_score 2.1.0
+odoo_score 2.1.1
 ================
 
 
@@ -20,6 +20,39 @@ Regression tests of this package do not guarantee full features coverage.
 In order to complete all tests, it required to run test of the
 Odoo module test_odoo_score-* in repository
 `zerobug_test <https://github.com/zeroincombenze/zerobug-test.git>`__
+
+
+
+Usage
+=====
+
+Rename modules keeping their data
+---------------------------------
+
+**rename_odoo_module** renames installed Odoo modules (Odoo 10.0 to 20.0) directly
+in the database, keeping all their data: module record, XML-IDs, dependencies
+and view keys. Use it when a module must change name, e.g. to avoid a conflict
+with an OCA module name. Odoo must be stopped.
+
+Declare the couples in the Odoo configuration file:
+
+::
+
+    [steady_migration]
+    module_rename = [(old1,new1),(old2,new2)]
+
+A couple is skipped when the new module is already installed, the old module is
+not in the database or the new module is not found in addons_path.
+
+::
+
+    rename_odoo_module -c /etc/odoo/odoo.conf -d DB -n    # dry run
+    rename_odoo_module -c /etc/odoo/odoo.conf -d DB
+    odoo -c /etc/odoo/odoo.conf -d DB -u new1,new2 --stop-after-init
+
+When the package is not installed in the Odoo venv of the database, run the
+script file with that venv's Python
+(``<venv>/bin/python <path>/odoo_score/scripts/rename_odoo_module.py``).
 
 
 
@@ -85,6 +118,12 @@ Current version via Git
 ChangeLog History
 -----------------
 
+2.1.1 (2026-12-13)
+~~~~~~~~~~~~~~~~~~
+
+* [IMP] rename_odoo_module: new version, moved from z0bug_odoo: works with Odoo 10.0 to 20.0,
+  needs only psycopg2, reads the couples from [steady_migration] of the Odoo config file
+
 2.1.0 (2026-05-16)
 ~~~~~~~~~~~~~~~~~~
 
@@ -134,7 +173,7 @@ SHS-AV s.r.l. <https://www.shs-av.com/>
 Authors
 -------
 
-* `SHS-AV s.r.l. <https://www.zeroincombenze.it>`__
+* `Zeroincombenze srls <https://www.zeroincombenze.it>`__
 
 
 
@@ -157,10 +196,10 @@ Contributors
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.1.0/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.1.1/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.1.0/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.1.1/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

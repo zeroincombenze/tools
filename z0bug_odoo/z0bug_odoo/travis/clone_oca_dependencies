@@ -34,7 +34,7 @@ import logging
 from z0lib import z0lib
 
 _logger = logging.getLogger()
-__version__ = '2.0.27'
+__version__ = '2.0.28'
 
 
 def create_deps():

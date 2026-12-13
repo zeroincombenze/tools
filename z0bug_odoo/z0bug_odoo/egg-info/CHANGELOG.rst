@@ -1,7 +1,12 @@
+2.0.28 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~
+
+* [REF] rename_odoo_module moved to package odoo_score
+
 2.0.27 (2026-12-13)
 ~~~~~~~~~~~~~~~~~~~
 
-* [NEW] z0bug-module-rename: rename installed Odoo modules (10.0 to 20.0) keeping their data
+* [NEW] rename_odoo_module: rename installed Odoo modules (10.0 to 20.0) keeping their data
 
 2.0.25 (2026-03-10)
 ~~~~~~~~~~~~~~~~~~~

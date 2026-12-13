@@ -5,10 +5,15 @@ ChangeLog History
 =================
 
 
+2.0.28 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~
+
+* [REF] rename_odoo_module moved to package odoo_score
+
 2.0.27 (2026-12-13)
 ~~~~~~~~~~~~~~~~~~~
 
-* [NEW] z0bug-module-rename: rename installed Odoo modules (10.0 to 20.0) keeping their data
+* [NEW] rename_odoo_module: rename installed Odoo modules (10.0 to 20.0) keeping their data
 
 2.0.25 (2026-03-10)
 ~~~~~~~~~~~~~~~~~~~
@@ -116,10 +121,10 @@ ChangeLog History
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.27/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.28/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.27/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.28/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

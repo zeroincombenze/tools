@@ -1,5 +1,5 @@
 =================
-z0bug_odoo 2.0.27
+z0bug_odoo 2.0.28
 =================
 
 
@@ -817,7 +817,7 @@ Requirements
 Ths TestEnv software requires:
 
 * python_plus PYPI package
-* z0bug_odoo PYPI package 2.0.27
+* z0bug_odoo PYPI package 2.0.28
 * python 2.7 / 3.6 / 3.7 / 3.8
 
 TestEnv is full integrated with Zeroincombenze® tools.
@@ -917,7 +917,7 @@ self.odoo_commit_data = True and you have to set global bash environment
 Ths TestEnv software requires:
 
 * python_plus PYPI package
-* z0bug_odoo PYPI package version 2.0.27
+* z0bug_odoo PYPI package version 2.0.28
 * python 2.7 / 3.6 / 3.7 / 3.8 / 3.9 / 3.10
 
 
@@ -2091,36 +2091,6 @@ def get_records_from_act_windows(self, act_windows):
 
 
 
-Rename modules keeping their data
----------------------------------
-
-**z0bug-module-rename** renames installed Odoo modules (Odoo 10.0 to 20.0) directly
-in the database, keeping all their data: module record, XML-IDs, dependencies
-and view keys. Use it when a module must change name, e.g. to avoid a conflict
-with an OCA module name. Odoo must be stopped.
-
-Declare the couples in the Odoo configuration file:
-
-::
-
-    [steady_migration]
-    module_rename = [(old1,new1),(old2,new2)]
-
-A couple is skipped when the new module is already installed, the old module is
-not in the database or the new module is not found in addons_path.
-
-::
-
-    z0bug-module-rename -c /etc/odoo/odoo.conf -d DB -n    # dry run
-    z0bug-module-rename -c /etc/odoo/odoo.conf -d DB
-    odoo -c /etc/odoo/odoo.conf -d DB -u new1,new2 --stop-after-init
-
-When the package is not installed in the Odoo venv of the database, run the
-script file with that venv's Python
-(``<venv>/bin/python <path>/z0bug_odoo/scripts/module_rename.py``).
-
-
-
 Getting started
 ===============
 
@@ -2176,10 +2146,15 @@ Current version via Git
 ChangeLog History
 -----------------
 
+2.0.28 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~
+
+* [REF] rename_odoo_module moved to package odoo_score
+
 2.0.27 (2026-12-13)
 ~~~~~~~~~~~~~~~~~~~
 
-* [NEW] z0bug-module-rename: rename installed Odoo modules (10.0 to 20.0) keeping their data
+* [NEW] rename_odoo_module: rename installed Odoo modules (10.0 to 20.0) keeping their data
 
 2.0.25 (2026-03-10)
 ~~~~~~~~~~~~~~~~~~~
@@ -2312,10 +2287,10 @@ Contributors
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.27/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.28/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.27/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.28/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

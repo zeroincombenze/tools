@@ -3,7 +3,7 @@
 import sys
 from odoo_score import internal_main
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 
 
 def version():
