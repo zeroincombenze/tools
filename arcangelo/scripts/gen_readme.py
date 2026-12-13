@@ -85,6 +85,7 @@ from __future__ import absolute_import, division, print_function, unicode_litera
 
 # import ast
 import os
+import glob
 import os.path as pth
 import re
 import sys
@@ -1024,6 +1025,28 @@ def totroff(text):
     return text
 
 
+RE_UNICODE_SUBST = re.compile(
+    r"^\.\. \|(\w+)\| unicode:: (?:U\+|0x|&#x)([0-9A-Fa-f]+);?[ \t]*(?:\n|$)",
+    flags=re.M,
+)
+
+
+def get_unicode_substs(ctx):
+    """Return {name: hex code} of ".. |name| unicode:: U+XXXX" of all the fragments"""
+    if "unicode_substs" not in ctx:
+        substs = {}
+        for docdir in ("readme", "egg-info"):
+            for fqn in sorted(glob.glob(pth.join(ctx["path_name"], docdir, "*.rst"))):
+                try:
+                    with open(fqn, "r", encoding="utf-8") as fd:
+                        for name, code in RE_UNICODE_SUBST.findall(fd.read()):
+                            substs[name] = code
+                except (IOError, OSError, UnicodeDecodeError):
+                    pass
+        ctx["unicode_substs"] = substs
+    return ctx["unicode_substs"]
+
+
 def rst2html(ctx, text, draw_button=False):
 
     def get_tag_image(ctx):
@@ -1077,7 +1100,9 @@ def rst2html(ctx, text, draw_button=False):
     def get_inline_tag(ctx, line):
         # Parse single-line rst tag: <``>CODE<``>
         while True:
-            x = re.search(r"``[^`]+``", line)
+            # Code may contain single backticks, e.g. ``[`Save`]``; in a run of 3 the
+            # first one is code and the last 2 end it, e.g. ``x```
+            x = re.search(r"``(?:(?!``).)+`?``", line)
             if not x:
                 break
             line = "%s<code>%s</code>%s" % (
@@ -1137,29 +1162,38 @@ def rst2html(ctx, text, draw_button=False):
         return line
 
     def get_graphical_elements(ctx, line):
-        # Parse single-line tebbed: <[`>TABBED<`]>
-        x = re.search(r"\[`[\w ]+`\]", line)
+        # Symbols inside inline code (``...``) are literal: no tab or button there.
+        # The tab syntax [``TAB``] is not a code span and is kept
+        parts = re.split(r"(\[``[\w ]+``\]|``(?:(?!``).)+`?``)", line)
+        return "".join(
+            part if part.startswith("``") else get_graphical_symbols(ctx, part)
+            for part in parts
+        )
+
+    def get_graphical_symbols(ctx, line):
+        # Parse single-line tabbed: [``TABBED``]
+        x = re.search(r"\[``[\w ]+``\]", line)
         while x:
-            tabbed_text = " " + line[x.start() + 2: x.end() - 2] + " "
+            tabbed_text = " " + line[x.start() + 3: x.end() - 3] + " "
             tabbed_text = tabbed_text.replace(" ", "&#160;")
             line = (
                 '%s<span style="border-style:solid;border-width:1px 1px 0px 1px">'
                 "%s</span>%s" % (line[0: x.start()], tabbed_text, line[x.end():])
             )
-            x = re.search(r"\[`[\w ]+`\]", line)
+            x = re.search(r"\[``[\w ]+``\]", line)
 
-        # Parse single-line button: <[>BUTTON<]>
-        x = re.search(r"\[\w[\w ]+\w\]", line)
+        # Parse single-line button: [`BUTTON`]
+        x = re.search(r"\[`\w[\w ]+\w`\]", line)
         while x:
-            button_text = line[x.start() + 1: x.end() - 1]
+            button_text = line[x.start() + 2: x.end() - 2]
             if len(button_text) <= 12:
                 button_text = " " + button_text + " "
             button_text = button_text.replace(" ", "&#160;")
             line = (
-                '%s<span style="color:white;background-color:#7C7BAD">%s</span>%s'
+                '%s<span style="border-style:solid;border-width:1px">%s</span>%s'
                 % (line[0: x.start()], button_text, line[x.end():])
             )
-            x = re.search(r"\[\w[\w ]+\w\]", line)
+            x = re.search(r"\[`\w[\w ]+\w`\]", line)
         return line
 
     def close_opened_tag(ctx, lines, lineno, excl_tag=None):
@@ -1213,10 +1247,11 @@ def rst2html(ctx, text, draw_button=False):
         return lineno
 
     def parse_all_single_line_tags(ctx, line, draw_button):
-        line = get_inline_tag(ctx, line)
-        line = get_navicon(ctx, line)
+        # Graphical elements first: [``Tab``] must not become inline code
         if draw_button:
             line = get_graphical_elements(ctx, line)
+        line = get_inline_tag(ctx, line)
+        line = get_navicon(ctx, line)
         return line
 
     if not text:
@@ -1232,6 +1267,16 @@ def rst2html(ctx, text, draw_button=False):
             value = '<img src="%s"/>' % expand_macro(ctx, "grymb_image_%s" % token)
             text = text[0: start] + value + text[start + len(tok):]
             start = text.find(tok)
+
+    # Parse rst substitution ".. |name| unicode:: U+XXXX": drop the definition line
+    # and replace |name| with the character. The definitions of every fragment of
+    # the project are shared, so a fragment may use a symbol defined in another one
+    substs = get_unicode_substs(ctx)
+    for name, code in RE_UNICODE_SUBST.findall(text):
+        substs[name] = code
+    text = RE_UNICODE_SUBST.sub("", text)
+    for name, code in substs.items():
+        text = text.replace("|%s|" % name, "&#x%s;" % code.upper())
 
     # Parse single line rst tags; remove heading and trailing empty lines
     lines = text.split("\n")
@@ -1887,24 +1932,33 @@ def sort_history(source):
     return target
 
 
+def read_imported_names(py_file, excluded=("scripts", "travis", "_travis")):
+    imported_names = []
+    with open(py_file, "r") as fd:
+        for ln in fd.read().split("\n"):
+            if re.match(r"^ *from \. import", ln):
+                tokens = ln.strip().split()
+                name = tokens[3]
+                if len(tokens) == 4 and name not in excluded:
+                    imported_names.append(name)
+    return imported_names
+
+
 def extract_imported_names(ctx):
     py_file = pth.join("./__init__.py")
-    imported_names = []
     if not pth.isfile(py_file):
         print_red_message("Python file %s not found!" % py_file)
         print()
-    else:
-        with open(py_file, "r") as fd:
-            for ln in fd.read().split("\n"):
-                if re.match(r"^ *from \. import", ln):
-                    tokens = ln.strip().split()
-                    name = tokens[3]
-                    if len(tokens) == 4 and name not in (
-                        "scripts",
-                        "travis",
-                        "_travis",
-                    ):
-                        imported_names.append(name)
+        return []
+    imported_names = read_imported_names(py_file)
+    # Directive ".. $set automodule_scripts 1" (egg-info/__manifest__.rst) documents
+    # also the modules imported by scripts/__init__.py
+    scripts_file = pth.join("./scripts", "__init__.py")
+    if ctx.get("automodule_scripts", "0") not in ("", "0", "False") and pth.isfile(
+        scripts_file
+    ):
+        for name in read_imported_names(scripts_file):
+            imported_names.append("scripts.%s" % name)
     return imported_names
 
 

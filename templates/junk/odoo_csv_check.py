@@ -104,6 +104,11 @@ VAT_FIELDS = ("vat",)
 FISCAL_POSITION_FIELD = "property_account_position_id"
 COUNTRY_FIELD = "country_id"
 RE_VAT_PREFIX = re.compile(r"^([A-Za-z]{2})(.+)$")
+# Prefisso della partita IVA diverso dal codice del paese (Grecia: EL; Regno
+# Unito: GB anche se il codice paese è UK)
+VAT_ISO_PREFIX = {"GR": "EL", "UK": "GB"}
+# Suffisso della partita IVA svizzera aggiunto se manca (MWST, non MSWT)
+CH_VAT_SUFFIX = "MWST"
 # Codice fiscale: l10n_it_codice_fiscale (Odoo), fiscalcode (OCA l10n_it_fiscalcode)
 FISCALCODE_FIELDS = ("l10n_it_codice_fiscale", "fiscalcode")
 # Persona fisica; con omocodia le cifre possono essere sostituite da LMNPQRSTUV
@@ -1462,22 +1467,45 @@ def check_vat(value, country):
     else:
         number = vat
     if not country:
-        return None  # senza paese Odoo non la verifica
+        return "Partita IVA '%s' non verificabile: paese mancante" % value
     if country == "IT":
         if valid_it_vat(number):
             return None
-        return "Partita IVA '%s' non valida (IT: 11 cifre con cifra di controllo)" % value
+        return (
+            "Partita IVA '%s' non valida (IT: 11 cifre con cifra di controllo)" % value
+        )
     if get_cc_module is None:
         return None  # python-stdnum non installato: estere non verificate
-    cc = country.lower().replace("el", "gr")
-    modules = [get_cc_module(cc, "vat")]
-    if cc == "ch":  # Odoo accetta anche il solo UID (CHE-123.456.789)
-        modules.append(get_cc_module(cc, "uid"))
-    modules = [mod for mod in modules if mod is not None]
-    if not modules or any(mod.is_valid(v) for mod in modules
-                          for v in (country + number, number, vat)):
+    cc = {"EL": "gr", "UK": "gb"}.get(country, country.lower())
+    if country == "CH":
+        return check_ch_vat(value, vat)
+    mod = get_cc_module(cc, "vat")
+    if mod is None:
         return None
-    return "Partita IVA '%s' non valida per il paese %s" % (value, country)
+    prefix = VAT_ISO_PREFIX.get(country, country)  # senza prefisso: lo aggiunge
+    if any(mod.is_valid(v) for v in (prefix + number, number, vat)):
+        return None
+    return "Partita IVA '%s' non valida per il paese %s (verificata come %s)" % (
+        value,
+        country,
+        prefix + number,
+    )
+
+
+def check_ch_vat(value, vat):
+    """Partita IVA svizzera: CHE-123.456.789 MWST. Il prefisso CHE e il
+    suffisso (MWST, TVA, IVA, TPV) sono aggiunti se mancanti; il solo UID
+    senza suffisso non è una partita IVA"""
+    match = re.fullmatch(r"(?:CHE?)?(\d{9})(MWST|TVA|IVA|TPV)?", vat)
+    if match:
+        candidate = "CHE%s%s" % (match.group(1), match.group(2) or CH_VAT_SUFFIX)
+        mod = get_cc_module("ch", "vat")
+        if mod is None or mod.is_valid(candidate):
+            return None
+        shown = mod.format(candidate) if hasattr(mod, "format") else candidate
+    else:
+        shown = "CHE-123.456.789 %s" % CH_VAT_SUFFIX
+    return "Partita IVA '%s' non valida per il paese CH (atteso %s)" % (value, shown)
 
 
 def check_website(value):
