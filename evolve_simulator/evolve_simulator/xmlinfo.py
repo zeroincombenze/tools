@@ -113,8 +113,11 @@ def parse_inbound(content, file_name=""):
     """Return the dynamic fields Evolve shows for a received e-bill.
 
     Keys as Evolve CampiDinamici; missing values are None. Imponibile is the
-    sum of DatiRiepilogo/ImponibileImporto of every body, as Decimal.
+    sum of DatiRiepilogo/ImponibileImporto of every body, Iva the sum of
+    DatiRiepilogo/Imposta, Totale Imponibile + Iva, as Decimal (out archive
+    shows Iva and Totale too).
     """
+
     res = dict.fromkeys(
         (
             "Mittente",
@@ -123,6 +126,8 @@ def parse_inbound(content, file_name=""):
             "DestinatarioPartitaIva",
             "CodiceUfficio",
             "Imponibile",
+            "Iva",
+            "Totale",
             "Valuta",
         )
     )
@@ -141,7 +146,7 @@ def parse_inbound(content, file_name=""):
     # Real Evolve: sender VAT without country code, recipient VAT with it
     res["DestinatarioPartitaIva"] = (country or "") + vat if vat else None
     res["CodiceUfficio"] = _text(header, "DatiTrasmissione", "CodiceDestinatario")
-    total = None
+    total = tax = None
     for body in root:
         if _local(body.tag) != "FatturaElettronicaBody":
             continue
@@ -158,6 +163,12 @@ def parse_inbound(content, file_name=""):
             except InvalidOperation:
                 continue
             total = (total or Decimal(0)) + amount
+            try:
+                tax = (tax or Decimal(0)) + Decimal(_text(riepilogo, "Imposta") or "")
+            except InvalidOperation:
+                pass
     if total is not None:
         res["Imponibile"] = total.quantize(Decimal("0.01"))
+        res["Iva"] = (tax or Decimal(0)).quantize(Decimal("0.01"))
+        res["Totale"] = res["Imponibile"] + res["Iva"]
     return res

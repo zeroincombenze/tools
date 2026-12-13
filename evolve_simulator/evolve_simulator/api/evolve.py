@@ -61,7 +61,8 @@ FILTER_FIELDS = (
     "Valuta",
 )
 CRITERI = ("=", "<>", "!=", ">", ">=", "<", "<=", "like", "contiene")
-CRITERI += ("nullo", "non nullo", "nonnullo", "not null")
+# "nullo" is used by Odoo 10 (not yet seen on real Evolve)
+CRITERI += ("nullo",)
 CT_OK = "application/json; charset=utf-8"
 CT_ERROR = "application/json"
 # Real Evolve replies with a .NET stack trace: simulated one line stack
@@ -157,6 +158,12 @@ def _check_filtro(filtro, archive, config):
             "Filtro di ricerca [%s] non abilitato o assente nel archivio." % name
         )
     criterio = (filtro.get("Criterio") or "=").strip()
+    if criterio.lower().startswith("non "):
+        # Real Evolve: "non nullo" ends in the SQL statement too
+        raise EvolveError(
+            "Specificata espressione di tipo non booleano in un contesto in cui è"
+            " prevista una condizione, in prossimità di '%s'." % criterio.split()[0]
+        )
     if criterio.lower() not in CRITERI:
         # Real Evolve puts the criterio into a SQL statement
         raise EvolveError("Sintassi non corretta in prossimità di '%s'." % criterio[:1])
@@ -171,8 +178,6 @@ def _match(values, filtro):
         expected = normalize_date(expected)
     if criterio == "nullo":
         return value is None
-    if criterio in ("non nullo", "nonnullo", "not null"):
-        return value is not None
     if value is None:
         return False
     value, expected = str(value), str(expected)
@@ -208,13 +213,15 @@ def do_cerca(db, config, client, data, archive):
         .all()
     )
     inbound = archive == config["ARCHIVE_IN"]
+    sent = archive == config["ARCHIVE_SENT"]
+    out = archive == config["ARCHIVE_OUT"]
     res = []
     for doc in docs:
         campi = doc.campi_dinamici(inbound=inbound)
         values = {c["Nome"]: c["Valore"] for c in campi}
         if all(_match(values, f) for f in filtri):
             # Real Evolve Cerca on in archive shows only its own fields
-            res.append(doc.to_evolve(inbound=inbound, extra=False))
+            res.append(doc.to_evolve(inbound=inbound, extra=False, sent=sent, out=out))
     return {"Documenti": res}, "%d documenti" % len(res)
 
 
@@ -252,11 +259,13 @@ def do_salva(db, config, client, data, archive):
         file_name=file.get("Nome") or "%s.xml" % number,
         file_bytes=file.get("Bytes"),
         file_hash=digest,
+        file_ext=file.get("Extension"),
         xml_valid=info["valid"],
         **workflow.stage(config)
     )
     db.add(doc)
     db.commit()
+    # Salva answer not observed on real Evolve (probe is read only): kept as is
     return {"Documenti": [doc.to_evolve()]}, "Salvato %s" % number
 
 
@@ -264,28 +273,45 @@ def do_recupera(db, config, client, data, archive):
     documento = data.get("Documento")
     if not isinstance(documento, dict):
         raise EvolveError("Documento mancante")
-    uid = _campi(documento).get("Uid")
-    if not uid:
-        raise EvolveError("Campo Uid obbligatorio")
-    doc = (
-        db.query(Document)
-        .filter(
-            Document.uid == uid,
-            Document.archive == archive,
-            Document.company_id == client.company_id,
-        )
-        .first()
+    inbound = archive == config["ARCHIVE_IN"]
+    sent = archive == config["ARCHIVE_SENT"]
+    out = archive == config["ARCHIVE_OUT"]
+    query = db.query(Document).filter(
+        Document.archive == archive, Document.company_id == client.company_id
     )
+    doc_id = documento.get("ID")
+    uid = _campi(documento).get("Uid")
+    if out:
+        # Real Evolve: out archive is searched by Uid; without it .NET First()
+        # fails, even if ID is given
+        if not uid:
+            raise EvolveError("La sequenza non contiene elementi corrispondenti")
+        key = uid
+        query = query.filter(Document.uid == uid)
+    elif doc_id:
+        key = doc_id
+        query = query.filter(Document.id == doc_id)
+    elif uid and inbound:
+        key = uid
+        query = query.filter(Document.uid == uid)
+    else:
+        # Real Evolve: sent archive is searched by ID only, Uid is ignored
+        raise EvolveError("Indicare l'Id documento\r\n")
+    doc = query.first()
     if not doc:
-        raise EvolveError("Documento %s non trovato nell'archivio %s" % (uid, archive))
-    if archive == config["ARCHIVE_IN"]:
+        raise EvolveError("Documento %s non trovato nell'archivio %s" % (key, archive))
+    if inbound:
         doc.downloaded_at = datetime.now()
+        doc.downloaded_by = client.client_id
         db.commit()
-    # Recupera on in archive: real fields, then NomeFile & C. used by Odoo
+    # Real Evolve: Files before Documenti; in archive document is CampiDinamici
+    # only, with its own fields (NomeFile, used by Odoo, included)
     return {
-        "Documenti": [doc.to_evolve(inbound=archive == config["ARCHIVE_IN"])],
-        "Files": [doc.to_file()],
-    }, "Recuperato %s" % uid
+        "Files": doc.to_files(inbound=inbound, sent=sent, out=out),
+        "Documenti": [
+            doc.to_recupera(out=out) if inbound or out else doc.to_evolve(sent=sent)
+        ],
+    }, "Recuperato %s" % key
 
 
 ACTIONS = {

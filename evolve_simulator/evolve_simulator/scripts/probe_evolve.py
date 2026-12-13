@@ -33,6 +33,13 @@ from datetime import datetime, timedelta
 import requests
 
 from ..auth import make_headers
+from ..workflow import OUTCOMES
+
+# StatoFattura seen on the real out archive: checks the filter works at all
+KNOWN_STATI = (
+    "Inviata a Sdi",
+    "In attesa di risposta dopo aver inviato il documento",
+)
 
 UESC_RE = re.compile(rb"\\u([0-9a-fA-F]{4})")
 SIMPLE_ESC_RE = re.compile(rb'\\([/"\\bfnrt])')
@@ -61,12 +68,44 @@ def ask_credentials(args):
 
 
 # ---------------------------------------------------------------- calls
+READ_ACTIONS = ("Cerca", "Recupera")
+
+
+def load_requests(path, company_id):
+    """Requests from a JSON file: list of {"label", "action", "request"}.
+
+    Only read actions are allowed; IdAzienda is set from the credentials.
+    Labels of Cerca start with "cerca_" so that --recupera can follow them.
+    """
+    with open(path) as fd:
+        items = json.load(fd)
+    res = []
+    for num, item in enumerate(items, 1):
+        action = item.get("action", "Cerca")
+        if action not in READ_ACTIONS:
+            sys.exit("%s: action %r not allowed (read only)" % (path, action))
+        request = dict(item.get("request") or {})
+        if isinstance(request.get("Documento"), dict):
+            request["Documento"] = dict(request["Documento"], IdAzienda=company_id)
+        else:
+            request["IdAzienda"] = company_id
+        label = item.get("label") or "%s_%02d" % (action.lower(), num)
+        if not label.startswith(action.lower() + "_"):
+            label = "%s_%s" % (action.lower(), label)
+        res.append((re.sub(r"[^\w.-]+", "_", label), action, request))
+    return res
+
+
 def build_requests(args, company_id):
     """List of (label, action, request) to send; all read only"""
     limit = (datetime.now() - timedelta(days=args.days)).strftime("%Y-%m-%dT%H:%M:%S")
     archives = [int(x) for x in args.archives.split(",") if x.strip()]
     res = []
-    for archive in archives:
+    if args.only_requests and args.requests:
+        archives_cerca = []
+    else:
+        archives_cerca = archives
+    for archive in archives_cerca:
         req = {"IdAzienda": company_id, "IdArchivio": archive}
         filtri = []
         if args.number:
@@ -81,11 +120,37 @@ def build_requests(args, company_id):
             filtri.append({"NomeCampo": name, "Criterio": criterio, "FromValue": value})
         if not filtri:
             # Same filter used by Odoo receive_via_evolve() (archive in);
-            # out/sent archives: by load date
-            field = "DataRicezione" if archive == args.archive_in else "DataCaricamento"
+            # sent archive: by load date; out archive refuses DataCaricamento
+            field = {
+                args.archive_in: "DataRicezione",
+                args.archive_out: "DataFattura",
+            }.get(archive, "DataCaricamento")
             filtri.append({"NomeCampo": field, "Criterio": ">", "FromValue": limit})
         req["Filtri"] = filtri
         res.append(("cerca_%d" % archive, "Cerca", req))
+    if args.requests:
+        res += load_requests(args.requests, company_id)
+    if args.stati:
+        # Final outcomes: Cerca on out archive filtered by StatoFattura
+        stati = list(KNOWN_STATI) + list(OUTCOMES) + (args.stato or [])
+        for num, stato in enumerate(OrderedDict.fromkeys(stati), 1):
+            res.append(
+                (
+                    "cerca_%d_stato_%02d" % (args.archive_out, num),
+                    "Cerca",
+                    {
+                        "IdAzienda": company_id,
+                        "IdArchivio": args.archive_out,
+                        "Filtri": [
+                            {
+                                "NomeCampo": "StatoFattura",
+                                "Criterio": "=",
+                                "FromValue": stato,
+                            }
+                        ],
+                    },
+                )
+            )
     if args.error_probes:
         # Not existent archive: shows the real error answer format
         res.append(
@@ -324,6 +389,29 @@ def compare(path_a, path_b):
             print("[%s] Content-Type\n  A: %s\n  B: %s" % (label, ca, cb))
 
 
+def recupera_documento(doc, archive, archive_in, archive_out):
+    """Key of the Recupera request for document doc found by Cerca.
+
+    Real Evolve finds the in archive document by Uid; the sent archive wants
+    the document ID ("Indicare l'Id documento" if missing); the out archive
+    fails with ID only ("La sequenza non contiene elementi corrispondenti"):
+    send both ID and Uid.
+    """
+    uid = doc.get("Uid") or {
+        c.get("Nome"): c.get("Valore") for c in doc.get("CampiDinamici") or []
+    }.get("Uid")
+    if archive == archive_in:
+        return {"CampiDinamici": [{"Nome": "Uid", "Valore": uid}]} if uid else None
+    if archive == archive_out:
+        if not uid:
+            return None
+        res = {"CampiDinamici": [{"Nome": "Uid", "Valore": uid}]}
+        if doc.get("ID"):
+            res["ID"] = doc["ID"]
+        return res
+    return {"ID": doc["ID"]} if doc.get("ID") else None
+
+
 # ---------------------------------------------------------------- main
 def main(cli_args=None):
     parser = argparse.ArgumentParser(
@@ -335,6 +423,7 @@ def main(cli_args=None):
     parser.add_argument("--company-id", help="IdAzienda (asked if missing)")
     parser.add_argument("--archives", default="1,2,3", help="IdArchivio list")
     parser.add_argument("--archive-in", type=int, default=2, help="inbound archive")
+    parser.add_argument("--archive-out", type=int, default=1, help="outbound archive")
     parser.add_argument("--days", type=int, default=30, help="search last # days")
     parser.add_argument("--number", help="search NumeroFattura = NUMBER")
     parser.add_argument(
@@ -349,6 +438,29 @@ def main(cli_args=None):
         action="store_true",
         help="also Recupera first document of each archive (on inbound archive "
         "the portal may set DataDownload)",
+    )
+    parser.add_argument(
+        "--requests",
+        metavar="FILE",
+        help="also send the requests of FILE (JSON list of label, action, request;"
+        " only Cerca and Recupera)",
+    )
+    parser.add_argument(
+        "--only-requests",
+        action="store_true",
+        help="with --requests, do not send the standard Cerca of --archives",
+    )
+    parser.add_argument(
+        "--stati",
+        action="store_true",
+        help="also search out archive by StatoFattura, one Cerca per known state "
+        "and final outcome (how real Evolve shows the final outcomes)",
+    )
+    parser.add_argument(
+        "--stato",
+        action="append",
+        metavar="STATO",
+        help="with --stati, one more StatoFattura value to search, repeatable",
     )
     parser.add_argument(
         "--error-probes",
@@ -396,23 +508,20 @@ def main(cli_args=None):
             and isinstance(data, dict)
             and data.get("Documenti")
         ):
-            doc = data["Documenti"][0]
-            uid = doc.get("Uid") or {
-                c.get("Nome"): c.get("Valore") for c in doc.get("CampiDinamici") or []
-            }.get("Uid")
-            if uid:
+            documento = recupera_documento(
+                data["Documenti"][0],
+                request["IdArchivio"],
+                args.archive_in,
+                args.archive_out,
+            )
+            if documento:
+                documento["IdAzienda"] = company_id
+                documento["IdArchivio"] = request["IdArchivio"]
                 todo.append(
                     (
                         label.replace("cerca", "recupera"),
                         "Recupera",
-                        {
-                            "Documento": {
-                                "CampiDinamici": [{"Nome": "Uid", "Valore": uid}],
-                                "IdAzienda": company_id,
-                                "IdArchivio": request["IdArchivio"],
-                            },
-                            "Recupera": 2,
-                        },
+                        {"Documento": documento, "Recupera": 2},
                     )
                 )
     # Forget the key as soon as possible

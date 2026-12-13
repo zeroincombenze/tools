@@ -4,10 +4,10 @@
 """Simulated SdI workflow.
 
 A document saved in the sent archive goes through:
-  step 0  staged: "Il documento è in fase di invio"
+  step 0  staged: "Importato"
   step 1  after SDI_DELAY: delivered to SdI, a row with the same Uid is
-          created in the out archive (in archive for self invoices)
-          with state "Inviato"
+          created in the out archive (in archive for self invoices) with
+          state "Inviata a Sdi"; the sent row gets state "Inviato"
   step 2  after OUTCOME_DELAY: the out row gets the final outcome
 Steps are processed lazily, when any request reaches the server.
 """
@@ -22,20 +22,26 @@ from .models import Client, Document
 from .models.document import new_uid
 from .xmlinfo import normalize_date, parse_invoice
 
-STATE_STAGED = "Il documento è in fase di invio"
-STATE_AT_SDI = "Inviata a Sdi"
-STATE_SENT = "Inviato"
+STATE_STAGED = "Importato"
+# Real Evolve, once delivered to SdI: sent archive StatoInvioSdi "Inviato",
+# out archive StatoFattura "Inviata a Sdi"
+STATE_AT_SDI = "Inviato"
+STATE_SENT = "Inviata a Sdi"
 STATE_INVALID = "Il documento non ha superato i controlli di validazione"
 STATE_DISCARD = "Notifica di scarto"
 STATE_RECEIVED = "Ricevuta"
 SELF_INVOICE_TD = ("TD17", "TD18", "TD19")
 
-# Final outcomes with the note SdI usually attaches
+# Final outcomes with the note SdI usually attaches (real Evolve text where seen)
 OUTCOMES = {
     "Ricevuta di consegna": "Fattura consegnata al destinatario",
-    "Notifica di scarto": "00305 - IdFiscaleIVA del CessionarioCommittente non valido",
+    "Notifica di scarto": "1.4.1.1.2 <IdCodice> non valido : 00000000000[00305]",
     "Notifica di mancata consegna": (
-        "Fattura non consegnata: disponibile in consultazione nell'area riservata"
+        "La fattura è disponibile in consultazione nell'area riservata a partire"
+        " dalla 'Data Messa a Disposizione'. Non è stato possibile recapitare la"
+        " fattura/e al destinatario per indisponibilità dell'indirizzo telematico"
+        " di ricezione o perché tale indirizzo non è stato indicato in fattura"
+        " (Codice Destinatario: 0000000)."
     ),
     "Notifica di esito: documento accettato": "Fattura accettata dalla PA",
     "Notifica di esito: documento rifiutato dalla PA": "Fattura rifiutata dalla PA",
@@ -73,6 +79,17 @@ def _is_duplicate(db, archive, doc):
     )
 
 
+def duplicate_note(doc):
+    """SdI note of a duplicate invoice, as shown by real Evolve"""
+    date = doc.date or ""
+    if len(date) >= 10:
+        date = "%s/%s/%s" % (date[8:10], date[5:7], date[:4])
+    return (
+        "Fattura duplicata : Fattura duplicata numero %s del %s ,"
+        " posizione nel lotto 1[00404]" % (doc.number, date)
+    )
+
+
 def _to_sdi(db, config, doc, now):
     if not doc.xml_valid:
         doc.sdi_state = STATE_INVALID
@@ -83,7 +100,7 @@ def _to_sdi(db, config, doc, now):
     archive = target_archive(config, doc)
     if _is_duplicate(db, archive, doc):
         doc.outcome = STATE_DISCARD
-        doc.note = "Fattura duplicata"
+        doc.note = duplicate_note(doc)
     out = Document(
         uid=doc.uid,
         company_id=doc.company_id,
@@ -112,9 +129,14 @@ def _to_sdi(db, config, doc, now):
 def _set_outcome(db, config, doc, now):
     outcome = doc.outcome or config["DEFAULT_OUTCOME"]
     out = delivered_row(db, doc)
+    note = doc.note if doc.note else OUTCOMES.get(outcome, "")
     if out:
         out.invoice_state = outcome
-        out.note = doc.note if doc.note else OUTCOMES.get(outcome, "")
+        out.note = note
+    if outcome == STATE_DISCARD:
+        # Real Evolve: the sent archive row shows the discard too, with its note
+        doc.sdi_state = outcome
+        doc.note = note
     doc.step = 2
     doc.next_step_at = None
 
