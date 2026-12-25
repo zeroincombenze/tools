@@ -92,6 +92,10 @@ REQVERSION = {
         "3.6": ">=4.0.0",
         "3.7": ">=5.0.0",
     },
+    "fs": {
+        "2.7": "==0.5.4",       # pinned by OCA server-tools 9.0
+        "3.5": ">=2.4.0",
+    },
     "gdata": {"6.1": "==2.0.18"},
     "gevent": {
         "6.1": "==1.0.1",                # by odoo documentation
@@ -177,6 +181,10 @@ REQVERSION = {
     "nbconvert": {"0": "==6.0.7"},
     "num2words": {"2.7": "<=0.5", "3.6": ">=0.5"},
     "odoo_score": {"6.1": "==1.0.1", "10.0": ">=2.0.0"},
+    "oauthlib": {
+        "2.7": "<3.1.1",        # 3.1.0 is the last version for python 2.7
+        "3.6": ">=3.1.0",
+    },
     "oerplib3": {
         "0": ">=0.8.4", "12.0": "PYVER", "3.8": ">=0.8.4", "3.10": ">=0.8.5"
     },
@@ -232,6 +240,10 @@ REQVERSION = {
         "3.5": ">=2.7.0"
     },
     "pygount": {"3.7": "==1.2.0"},
+    "PyJWT": {
+        "2.7": "<2.0",          # 1.7.1 is the last version for python 2.7
+        "3.6": ">=1.7.1",
+    },
     "pylint": {
         "2.7": "<2.0.0",
         "3.5": "<2.7.0",
@@ -374,6 +386,7 @@ REQVERSION = {
     # Odoo 14 pins 3.2.0, 15 pins 3.4.0, 16 pins 4.0.0, 17+ pin 4.1.0-4.3.1
     "zeep": {"0": "==2.4.0", "14.0": ">=3.2.0,<5.0", "16.0": ">=4.0.0,<5.0"},
     "zerobug": {"6.1": "==1.0.1", "10.0": ">=2.0.0"},
+    "zpl2": {"6.1": ">=1.1"},
 }
 ALIAS = {
     "babel": "Babel",
@@ -396,6 +409,7 @@ ALIAS = {
     "pypdf": "pyPdf",
     "pypdf2": "pyPDF2",
     "pygments": "Pygments",
+    "pyjwt": "PyJWT",
     "pyldap": "python-ldap",  # pyldap is a fork!
     "python-chart": "Python-Chart",
     "python-docutils": "docutils",
@@ -688,6 +702,7 @@ MANIFEST_NAMES = {
     ),
     "Crypto.Cipher": "pycrypto",
     "facturx": "factur-x",
+    "jwt": "PyJWT",             # pypi package <jwt> is another software!
     "past": "future",
     "u2flib_server": "python-u2flib-server",
     "voicent": "Voicent-Python",

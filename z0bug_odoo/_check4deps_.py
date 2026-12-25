@@ -16,7 +16,7 @@ _logger = logging.getLogger(__name__)
 
 
 def check_4_depending(cr_or_env):
-    """check_4_depending v2.0.26
+    """check_4_depending v2.0.27
     This function check for valid modules which current module depends on.
     Usually Odoo checks for depending on, through "depends" field in the manifest, but
     Odoo does not check for the version range neither check for incompatibilities.

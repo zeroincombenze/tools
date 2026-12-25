@@ -57,7 +57,7 @@ CYAN="\e[1;36m"
 GREEN="\e[1;32m"
 CLR="\e[0m"
 
-__version__=2.1.2
+__version__=2.1.3
 
 
 test_01() {
@@ -128,6 +128,24 @@ test_03() {
     TRES="asn1crypto,'Babel>=2.6.0,<=2.9.1',certifi,'chardet<5',configparser,'cryptography>38.0.2,<39','decorator>=4.0.10','docutils>=0.16',future,'gevent>=21.8.0,<22.0',html2text,idna,Jinja2==3.1.2,'lessc>=3.0.0',lxml==4.9.2,'Mako>=1.0.4','matplotlib>=3.9.0','num2words>=0.5',numpy,'odoo_score>=2.0.0','passlib>=1.7.0','pdfplumber<0.10.2','Pillow>=6.2.1,<13',polib,'psutil>=4.3.1',psycogreen==1.0,'psycopg2-binary>=2.8.3',pyasn1,'pydot>=1.2.3,<2','pyOpenSSL>=21.0.0,<23.0',pyparsing==2.1.10,'pyPDF2<3.0','pyserial>=3.1.1','python-dateutil>=2.5.3','python-ldap>=3.1.0,<=3.4.4',python-plus,'python-stdnum>=1.8.1','pytz>=2016.7','qrcode>=5.3','reportlab>=3.3.0,<5','simplejson>=3.5.3','six>=1.10.0','urllib3<1.27','Werkzeug>=2.0.0,<3.1.0','zeep>=4.0.0,<5.0'"
     RES=$(list_requirements.py -b16.0 -tpython -BSP)
     test_result "list_requirements -b16.0 -tpython -BSP" "$TRES" "$RES"
+}
+
+test_04() {
+    # Python packages required by OCA modules: missing them, Odoo serves no static file
+    local MANIFEST=$(mktemp --suffix=.py)
+    echo "{'external_dependencies': {'python': ['fs', 'jwt', 'oauthlib', 'zpl2']}}" >$MANIFEST
+    TRES="fs==0.5.4,'oauthlib<3.1.1','PyJWT<2.0','zpl2>=1.1'"
+    RES=$(list_requirements.py -b9.0 -tpython -P -m $MANIFEST)
+    test_result "list_requirements -b9.0 -tpython -P -m MANIFEST" "$TRES" "$RES"
+    #
+    TRES="'fs>=2.4.0','oauthlib>=3.1.0','PyJWT>=1.7.1','zpl2>=1.1'"
+    RES=$(list_requirements.py -b16.0 -tpython -P -m $MANIFEST)
+    test_result "list_requirements -b16.0 -tpython -P -m MANIFEST" "$TRES" "$RES"
+    #
+    TRES="fs,oauthlib,PyJWT,zpl2"
+    RES=$(list_requirements.py -b9.0 -tpython -m $MANIFEST)
+    test_result "list_requirements -b9.0 -tpython -m MANIFEST" "$TRES" "$RES"
+    rm -f $MANIFEST
 }
 
 Z0BUG_setup() {

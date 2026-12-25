@@ -2,6 +2,7 @@
 ~~~~~~~~~~~~~~~~~~
 
 * [IMP] python 3.12 compatible
+* [IMP] install_tools.sh: copy settle_oca_repos.sh in virtual environment bin
 
 2.0.8 (2025-06-15)
 ~~~~~~~~~~~~~~~~~~

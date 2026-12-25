@@ -29,7 +29,7 @@ else:
     print('No Odoo environment found!')
     sys.exit(0)
 
-__version__ = '2.0.26'
+__version__ = '2.0.28'
 
 
 class Z0bugBaseCase(test_common.BaseCase):

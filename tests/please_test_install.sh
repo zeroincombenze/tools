@@ -52,7 +52,7 @@ for pkg in odoorc odoo_dependencies.py zerobug clodoo odoo_score; do
     if_standalone && echo "Testing executable file $pkg .."
     [[ ! -f $BINPATH/$pkg ]] && echo -e "\n${RED}Incomplete installation! File $pkg non found in $BINPATH!!${CLR}" && exit 1
 done
-for pkg in cvt_csv_2_rst.py cvt_csv_2_xml.py cvt_script deploy_odoo gen_readme.py lisa_bld_ods list_requirements.py odooctl odoo_dependencies.py odoo_shell.py odoo_translation.py please pylint transodoo.py travis twine vem wget_odoo_repositories.py black flake8 pre-commit; do
+for pkg in cvt_csv_2_rst.py cvt_csv_2_xml.py cvt_script deploy_odoo gen_readme.py lisa_bld_ods list_requirements.py odooctl odoo_dependencies.py odoo_shell.py odoo_translation.py please pylint settle_oca_repos.sh transodoo.py travis twine vem wget_odoo_repositories.py black flake8 pre-commit; do
     [[ ( $1 =~ ^-.*t || $1 =~ ^-.*O || $PYVER -eq 2 ) && $pkg =~ ^(black|odooctl|pre-commit)$ ]] && continue
     if_inside && echo -n "."
     if_standalone && echo "Testing $pkg --version .."
@@ -60,7 +60,7 @@ for pkg in cvt_csv_2_rst.py cvt_csv_2_xml.py cvt_script deploy_odoo gen_readme.p
     [[ ! -x $BINPATH/$pkg ]] && echo -e "\n${RED}Incomplete installation! File $pkg in $BINPATH is not executable!!${CLR}" && exit 1
     [[ $pkg =~ ^(odooctl|oca-gen-addon-readme)$ ]] && continue
     if_inside && echo -n "."
-    if [[ $pkg =~ ^(lisa_bld_ods|odoo_install_repository|makepo_it.py)$ ]]; then
+    if [[ $pkg =~ ^(lisa_bld_ods|odoo_install_repository|makepo_it.py|settle_oca_repos.sh)$ ]]; then
         $pkg -V &>/dev/null
         [[ $? -ne 0 ]] && echo -e "\n${RED}****** TEST $pkg FAILED ******${CLR}" && exit 1
     else

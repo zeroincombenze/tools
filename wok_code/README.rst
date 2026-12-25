@@ -1,5 +1,5 @@
 ==============
-wok_code 2.1.3
+wok_code 2.1.2
 ==============
 
 
@@ -196,15 +196,15 @@ Current version via Git
 ChangeLog History
 -----------------
 
-2.1.3 (2026-11-05)
+2.1.2 (2026-12-24)
 ~~~~~~~~~~~~~~~~~~
 
-* [IMP] run_odoo_debug: new after_test hook, run at the end of test,
-  symmetric to before_test
-
-2.1.2 (2026-11-01)
-~~~~~~~~~~~~~~~~~~
-
+* [IMP] deploy_odoo: new stage "unpushed" for clean repositories with commits to push
+  or without remote branch; action unstaged lists them too
+* [IMP] deploy_odoo: amend, clone, merge, new-branch and update are refused while
+  Odoo is running on the same root path
+* [FIX] deploy_odoo: infinite loop when path is outside user home and it is not in
+  an Odoo root
 * [FIX] run_odoo_debug: -I switch now updates the module list of the database
   before installing, so modules just added to addons_path are found
 * [FIX] run_odoo_debug: python wrapper forwarded -i (import translation) as -I
@@ -381,10 +381,10 @@ Contributors
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.1.3/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.1.2/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.1.3/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.1.2/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

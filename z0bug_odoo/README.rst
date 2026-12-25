@@ -1,5 +1,5 @@
 =================
-z0bug_odoo 2.0.26
+z0bug_odoo 2.0.28
 =================
 
 
@@ -817,7 +817,7 @@ Requirements
 Ths TestEnv software requires:
 
 * python_plus PYPI package
-* z0bug_odoo PYPI package 2.0.26
+* z0bug_odoo PYPI package 2.0.28
 * python 2.7 / 3.6 / 3.7 / 3.8
 
 TestEnv is full integrated with Zeroincombenze® tools.
@@ -917,7 +917,7 @@ self.odoo_commit_data = True and you have to set global bash environment
 Ths TestEnv software requires:
 
 * python_plus PYPI package
-* z0bug_odoo PYPI package version 2.0.26
+* z0bug_odoo PYPI package version 2.0.28
 * python 2.7 / 3.6 / 3.7 / 3.8 / 3.9 / 3.10
 
 
@@ -2146,6 +2146,16 @@ Current version via Git
 ChangeLog History
 -----------------
 
+2.0.28 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~
+
+* [REF] rename_odoo_module moved to package odoo_score
+
+2.0.27 (2026-12-13)
+~~~~~~~~~~~~~~~~~~~
+
+* [NEW] rename_odoo_module: rename installed Odoo modules (10.0 to 20.0) keeping their data
+
 2.0.25 (2026-03-10)
 ~~~~~~~~~~~~~~~~~~~
 
@@ -2239,14 +2249,6 @@ ChangeLog History
 * [FIX] TestEnv: 3 level xref fails when module ha "_" in its name
 * [IMP] _check4deps.py: documentation clearing
 
-2.0.13 (2023-12-01)
-~~~~~~~~~~~~~~~~~~~
-
-* [IMP] TestEnv: now you can declare you own source data directory
-* [IMP] TestEnv: file account.account.xlsx with l10n_generic_oca + some useful records
-* [IMP] TestEnv: file account.tax.xlsx with some italian taxes for l10n_generic_oca
-* [IMP] TestEnv: simple expression for data value
-
 
 
 Credits
@@ -2261,7 +2263,7 @@ SHS-AV s.r.l. <https://www.shs-av.com/>
 Authors
 -------
 
-* `SHS-AV s.r.l. <https://www.zeroincombenze.it>`__
+* `Zeroincombenze srls <https://www.zeroincombenze.it>`__
 
 
 
@@ -2285,10 +2287,10 @@ Contributors
     :target: https://www.odoo.com/documentation/user/9.0/legal/licenses/licenses.html
     :alt: License: OPL
 .. |Tech Doc| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-docs-2.svg
-    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.26/dev
+    :target: https://wiki.zeroincombenze.org/en/Odoo/2.0.28/dev
     :alt: Technical Documentation
 .. |Help| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-help-2.svg
-    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.26/man
+    :target: https://wiki.zeroincombenze.org/it/Odoo/2.0.28/man
     :alt: Technical Documentation
 .. |Try Me| image:: https://www.zeroincombenze.it/wp-content/uploads/ci-ct/prd/button-try-it-2.svg
     :target: https://erp2.zeroincombenze.it

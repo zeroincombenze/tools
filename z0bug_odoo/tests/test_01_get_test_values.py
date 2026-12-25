@@ -15,7 +15,7 @@ sys.path.insert(0,
 from z0bug_odoo import z0bugodoo                                           # noqa: E402
 from zerobug import z0test                                                 # noqa: E402
 
-__version__ = "2.0.16"
+__version__ = "2.0.28"
 
 MODULE_ID = 'z0bug_odoo'
 TEST_FAILED = 1
