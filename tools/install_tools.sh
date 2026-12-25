@@ -17,7 +17,7 @@ pull_n_run() {
 }
 
 # From here, code may be update
-__version__=2.0.8
+__version__=2.0.9
 
 RED="\e[31m"
 GREEN="\e[32m"
@@ -66,6 +66,8 @@ elif [[ $opts =~ ^-.*t ]]; then
 fi
 
 RFLIST__tools="odoo_template_tnl.xlsx license_text templates tests"
+# Scripts of templates/junk to copy in the bin directory of virtual environment
+BINLIST__tools="settle_oca_repos.sh"
 FILES_2_DELETE="devel_tools export_db_model.py oca-autopep8 odoo_default_tnl.csv please.py prjdiff replica.sh set_color.sh set_odoover_confn please_test_install.sh topep8.py to_oia.2p8 transodoo.csv upd_oemod.py venv_mgr venv_mgr.man"
 
 run_traced() {
@@ -121,6 +123,14 @@ build_tools_base() {
             [[ ! $opts =~ ^-.*n && "${tgt: -3}" == ".py" && -f ${tgt}c ]] && rm -f ${tgt}c
             set_shebang $tgt
         fi
+    done
+    for fn in $BINLIST__tools; do
+        src="$srcdir/templates/junk/$fn"
+        [[ ! -f "$src" ]] && echo "# File $src not found!" && exit 1
+        tgt="$LOCAL_VENV/bin/$fn"
+        [[ -L "$tgt" ]] && run_traced "rm -f $tgt"
+        run_traced "cp $src $tgt"
+        run_traced "chmod +x $tgt"
     done
     [[ $SRCFMT != "bin" ]] && run_traced "cp $ME $LOCAL_VENV/tools"
 }

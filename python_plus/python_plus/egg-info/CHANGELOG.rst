@@ -1,6 +1,10 @@
-2.1.2 (2026-11-05)
+2.1.2 (2026-12-24)
 ~~~~~~~~~~~~~~~~~~~
 
+* [FIX] list_requirements.py: python dependency jwt of manifest is the pypi
+  package PyJWT (pypi package jwt is another software)
+* [IMP] list_requirements.py: versions of fs, oauthlib, PyJWT and zpl2, required by
+  OCA modules, compatible with python 2.7 (Odoo 9.0)
 * [FIX] vem cp: scripts of copied virtual env kept the source python (shebang
   python3.12 not replaced), so pip installed into the source virtual env
 

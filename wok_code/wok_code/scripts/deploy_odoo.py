@@ -33,7 +33,7 @@ except ImportError:
     from clodoo import build_odoo_param
 
 
-__version__ = "2.1.3"
+__version__ = "2.1.2"
 
 MANIFEST_FILES = ["__manifest__.py", "__openerp__.py"]
 
@@ -258,6 +258,67 @@ FMT_PARAMS = {
 }
 
 
+# Actions that change repositories: Odoo must be stopped
+ACTIONS_ODOO_DOWN = ("amend", "clone", "merge", "new-branch", "update")
+
+
+def get_running_odoo():
+    """Find running Odoo instances, started by service or by hand
+
+    Returns:
+        dict: key is the Odoo root path, value is the set of names, that are
+            the service name or "pid N" if process is not managed by a service
+    """
+    running = {}
+    if not pth.isdir("/proc"):
+        return running
+    for pid in [x for x in os.listdir("/proc") if x.isdigit()]:
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as fd:
+                args = fd.read().decode("utf-8", "replace").split("\0")
+            if not pth.basename(args[0]).startswith(
+                ("python", "odoo-bin", "openerp-server")
+            ):
+                continue
+            script = [
+                x for x in args if pth.basename(x) in ("odoo-bin", "openerp-server")
+            ]
+            if not script:
+                continue
+            script = script[0]
+            if not pth.isabs(script):
+                script = pth.join(os.readlink("/proc/%s/cwd" % pid), script)
+            with open("/proc/%s/cgroup" % pid, "r") as fd:
+                service = re.search(r"/system\.slice/([^/\n]+)\.service", fd.read())
+        except (IOError, OSError):
+            # Process just ended or owned by another user
+            continue
+        root = pth.dirname(pth.realpath(script))
+        running.setdefault(root, set()).add(
+            service.group(1) if service else "pid %s" % pid
+        )
+    return running
+
+
+def is_odoo_down(paths, dry_run=False):
+    """Check that no Odoo instance is running on paths; print who is running"""
+    down = True
+    paths = [pth.realpath(pth.expanduser(x)) for x in paths]
+    for root, names in sorted(get_running_odoo().items()):
+        if any(x == root or x.startswith(root + os.sep) for x in paths):
+            down = False
+            print(
+                "***** Odoo is running on %s (%s)!" % (root, ", ".join(sorted(names)))
+            )
+    if not down:
+        print(
+            "***** Dry run: action would be refused"
+            if dry_run
+            else "***** Stop Odoo before changing repositories. Nothing done."
+        )
+    return down
+
+
 class OdooDeploy(object):
     """Odoo's organization/branch repositories
     self.repo_list is the repositories list of self.repo_info
@@ -268,7 +329,7 @@ class OdooDeploy(object):
     * GIT_ORG: git organization
     * LAST_DATE: last commit date
     * PATH: repository path
-    * STAGE: staged or unstaged
+    * STAGE: staged, unpushed or unstaged
     * STASH: repo with stash
     * STATUS: git status
     * STS: os status
@@ -691,9 +752,15 @@ class OdooDeploy(object):
         self.repo_info[repo]["UPSTREAM"] = upstream
         self.repo_info[repo]["BRIEF"] = brief
 
+    @staticmethod
+    def is_top_path(path):
+        """Stop climbing at user home or at root, when path is outside home"""
+        return path == os.environ["HOME"] or path == pth.dirname(path)
+
     def analyze_path(self, path, repo):
+        path = pth.abspath(path)
         if repo == "OCB":
-            while "OCB" not in self.repo_info and path != os.environ["HOME"]:
+            while "OCB" not in self.repo_info and not self.is_top_path(path):
                 if self.path_is_ocb(path):
                     self.repo_info[repo] = {"PATH": path, "#": 0}
                     self.load_repo_info(path, repo)
@@ -705,7 +772,7 @@ class OdooDeploy(object):
             if "OCB" not in self.repo_info:
                 print("***** Path %s is not OCB!" % path)
         else:
-            while not self.is_git_repo(path=path) and path != os.environ["HOME"]:
+            while not self.is_git_repo(path=path) and not self.is_top_path(path):
                 path = pth.dirname(path)
                 repo = pth.basename(path)
             if self.path_is_ocb(path):
@@ -980,6 +1047,33 @@ class OdooDeploy(object):
                 tgtdir = pth.join(root_path or self.target_path, repo)
         return tgtdir
 
+    @staticmethod
+    def get_stage(branch_line, pending, ahead_behind=None):
+        """Evaluate repository stage
+
+        Args:
+            branch_line (str): "##" line of git status --porcelain --branch
+            pending (list): lines of pending files, untracked ones included
+            ahead_behind (tuple): commits ahead and behind origin/<branch>, used
+                when branch has no upstream; None if origin/<branch> is missing
+
+        Returns:
+            "staged" if clean and aligned with remote branch
+            "unpushed" if clean but without remote branch or with commits to push
+            "unstaged" otherwise: pending files, only behind or detached HEAD
+        """
+        if pending or not branch_line or branch_line == "## HEAD (no branch)":
+            return "unstaged"
+        if "..." not in branch_line:
+            # No upstream: branch may have been pushed without -u switch
+            if ahead_behind is None or ahead_behind[0]:
+                return "unpushed"
+            return "unstaged" if ahead_behind[1] else "staged"
+        if "[" not in branch_line:
+            return "staged"
+        tracking = branch_line.rsplit("[", 1)[1]
+        return "unpushed" if tracking.startswith(("ahead", "gone")) else "unstaged"
+
     def get_remote_info(self, verbose=True, short=False, real_branch=False):
         verbose = verbose and self.opt_args.verbose
         branch = self.master_branch
@@ -1030,15 +1124,16 @@ class OdooDeploy(object):
             branch_line = (
                 lines.pop(0) if lines and lines[0].startswith("##") else "")
             git_stat = "\n".join(lines)
-            stage = (
-                "staged"
-                if (
-                    "..." in branch_line  # tracked branch, not detached HEAD
-                    and "[" not in branch_line  # neither ahead nor behind
-                    and not lines  # working tree clean
+            ahead_behind = None
+            if branch_line and "..." not in branch_line and not lines:
+                sts1, stdout, stderr = self.run_traced(
+                    "git rev-list --left-right --count 'HEAD...refs/remotes/origin/%s'"
+                    % branch_line[3:],
+                    verbose=verbose,
                 )
-                else "unstaged"
-            )
+                if sts1 == 0 and len(stdout.split()) == 2:
+                    ahead_behind = tuple(int(x) for x in stdout.split())
+            stage = self.get_stage(branch_line, lines, ahead_behind)
         return sts, branch, url, stash_list, upstream, last_date, git_stat, stage, brief
 
     def set_upstream(self, origin_path, repo):
@@ -1541,7 +1636,7 @@ class OdooDeploy(object):
                 "sts": self.repo_info[repo]["STS"],
                 "upstream": self.repo_info[repo].get("UPSTREAM", ""),
             }
-            if self.opt_args.action != "unstaged" or stage == "unstaged":
+            if self.opt_args.action != "unstaged" or stage in ("unpushed", "unstaged"):
                 print(fmt % datas)
         if self.opt_args.show_addons:
             print()
@@ -1893,7 +1988,20 @@ def main(cli_args=None):
             opt_args.format = "repo,branch,git_url,path"
         else:
             opt_args.format = "repo,branch,git_org,last_date,stage,stash,brief"
+    odoo_down = True
+    dry_run = opt_args.dry_run or opt_args.test
+    if opt_args.action in ACTIONS_ODOO_DOWN and (
+        opt_args.target_path or not opt_args.config
+    ):
+        odoo_down = is_odoo_down([opt_args.target_path or "./"], dry_run=dry_run)
+        if not odoo_down and not dry_run:
+            return 1
     deploy = OdooDeploy(opt_args)
+    if odoo_down and opt_args.action in ACTIONS_ODOO_DOWN and opt_args.config:
+        # Repositories may be known only after configuration file is read
+        paths = [info["PATH"] for info in deploy.repo_info.values()]
+        if not is_odoo_down(paths, dry_run=dry_run) and not dry_run:
+            return 1
     if opt_args.action == "list":
         sts = deploy.action_list()
     elif opt_args.action in ("status", "unstaged"):

@@ -3,7 +3,7 @@ from setuptools import setup
 
 setup(
     name='tools',
-    version='2.0.8',
+    version='2.0.9',
     author="SHS-AV s.r.l.",
     description='Sparse python source code',
     license="GPL-3.0-or-later",

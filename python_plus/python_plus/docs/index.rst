@@ -1,5 +1,5 @@
 .. python_plus documentation master file, created by
-   gen_readme.py on 2026-11-05 06:53:13
+   gen_readme.py on 2026-12-25 16:49:03
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
