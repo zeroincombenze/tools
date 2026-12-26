@@ -170,6 +170,7 @@ stdout.log
 # odoo repositories
 #
 !static/lib/
+/aaa_oca_replacement
 /account-analytic
 /account-budgeting
 /account-closing
@@ -186,14 +187,17 @@ stdout.log
 /account-reconcile
 /accounting
 /addons_kalamitica
+/ai
 /ansible-odoo
 /apps-store
+/automation
 /bank-payment
 /bank-statement-import
 /bank-statement-reconcile
 /business-requirement
 /brand
 /calendar
+/cim
 /commission
 /community-data-files
 /connector
@@ -217,6 +221,7 @@ stdout.log
 /coverage
 /credit-control
 /crm
+/cscs_addons
 /currency
 /custom-addons
 /data-protection
@@ -228,6 +233,9 @@ stdout.log
 /double-trouble
 /e-commerce
 /edi
+/edi-framework
+/e-learning
+/enterprise
 /event
 /field-service
 /generic
@@ -260,6 +268,7 @@ stdout.log
 /nardo_modules
 /oca-custom
 /oca-decorators
+/oca-pr
 /odoo/filestore
 /odoorpc
 /odoo-sentinel
@@ -283,6 +292,8 @@ stdout.log
 /queue
 /reporting-engine
 /report-print-send
+/ridix
+/ridix-common
 /rma
 /runbot-addons
 /sale-financial
@@ -322,6 +333,7 @@ stdout.log
 /vertical-realestate
 /vertical-travel
 /web
+/web-help
 /webhook
 /webkit-tools
 /website

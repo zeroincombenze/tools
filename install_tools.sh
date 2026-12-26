@@ -17,7 +17,7 @@ pull_n_run() {
 }
 
 # From here, code may be update
-__version__=2.0.9
+__version__=2.0.10
 
 RED="\e[31m"
 GREEN="\e[32m"
