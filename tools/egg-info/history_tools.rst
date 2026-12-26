@@ -1,3 +1,12 @@
+2.0.10 (2026-12-25)
+~~~~~~~~~~~~~~~~~~~
+
+* [IMP] settle_oca_repos.sh: new switch -r, --rename-modules to rename Odoo modules
+* [IMP] settle_oca_repos.sh: new switch -d, databases for rename_odoo_module
+* [IMP] settle_oca_repos.sh: mgmtsystem replaced by OCA management-system
+* [IMP] settle_oca_repos.sh: account-reconcile replaced by OCA repository
+* [IMP] gitignore template: new repositories, i.e. web-help, e-learning, edi-framework
+
 2.0.9 (2025-08-10)
 ~~~~~~~~~~~~~~~~~~
 
