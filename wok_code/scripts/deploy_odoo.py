@@ -101,6 +101,12 @@ EXTRA_REPO = [
 # Private repositories of Odoo S.A.: they are cloned from odoo organization via git
 # protocol and they must be explicitly required, "all" does not include them
 ODOO_PRIVATE_REPO = ["enterprise"]
+# Repositories which require Odoo Enterprise: -A switch adds them to addons_path only
+# if the configuration file name ends with "-ee.conf"
+EE_ONLY_REPO = ["enterprise", "oca-pr", "pr-oca", "ridix", "ridix-common"]
+# Repositories written by -A switch just after Odoo, because their modules override the
+# modules with the same name of the other repositories
+FIRST_REPO = ["oca-pr", "pr-oca"]
 
 ODOO_VALID_GITORGS = ("oca", "librerp", "zero", "essetech")
 
@@ -671,7 +677,11 @@ class OdooDeploy(object):
         else:
             self.repo_list = sorted(self.repo_list)
         self.addons_path = []
-        for repo in self.repo_list:
+        repos = self.repo_list
+        if self.opt_args.update_addons_conf:
+            # Sort is stable: the other repositories keep their order
+            repos = sorted(repos, key=lambda x: (x != "OCB", x not in FIRST_REPO))
+        for repo in repos:
             self.add_addons_path(self.repo_info[repo]["PATH"], repo)
 
     def is_module(self, path):
@@ -1254,7 +1264,17 @@ class OdooDeploy(object):
             alts.append(master_branch)
         return alts
 
+    def is_repo_to_ignore(self, repo):
+        """Enterprise repositories must not be written in a community config file"""
+        return (
+            self.opt_args.update_addons_conf
+            and repo in EE_ONLY_REPO
+            and not (self.opt_args.config or "").endswith("-ee.conf")
+        )
+
     def add_addons_path(self, tgtdir, repo):
+        if self.is_repo_to_ignore(repo):
+            return
         if self.repo_is_ocb(repo):
             path = ""
             for base in ("odoo", "openerp"):
@@ -1993,7 +2013,8 @@ def main(cli_args=None):
         "-A",
         "--update-addons-conf",
         action="store_true",
-        help="Update addons_path in Odoo configuration file",
+        help="Update addons_path in Odoo configuration file"
+        " (enterprise repositories only if file name ends with -ee.conf)",
     )
     parser.add_argument(
         "-a",
