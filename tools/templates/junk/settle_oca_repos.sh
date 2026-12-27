@@ -44,6 +44,9 @@ run_actions() {
     replace_repo "$1" "$2" account-reconcile
     replace_repo "$1" "$2" webkit-tools
     replace_repo "$1" "$2" manufacture
+    replace_repo "$1" "$2" stock-logistics-workflow
+    replace_repo "$1" "$2" reporting-engine
+    replace_repo "$1" "$2" account-closing
     replace_repo "$1" "$2" mgmtsystem management-system
     rename_repo "$1" web_help web-help
 }

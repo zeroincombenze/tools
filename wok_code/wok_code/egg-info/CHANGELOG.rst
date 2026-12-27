@@ -1,3 +1,26 @@
+2.1.3 (2026-12-26)
+~~~~~~~~~~~~~~~~~~
+
+* [FIX] deploy_odoo update: failed git pull was hidden and exit code was 0; now git
+  message is shown, failed repositories are listed at the end and exit code is 1
+* [FIX] deploy_odoo update: final table shows the repositories after pull
+* [FIX] deploy_odoo update: -b switch with another branch did not checkout the branch
+  and pulled it into the current one
+* [FIX] deploy_odoo update: local changes are restored after pull; they are kept in git
+  stash if there is a conflict or if the branch is changed
+* [IMP] deploy_odoo update: only fast-forward pull, diverged repositories are reported
+* [IMP] deploy_odoo update: warning for repositories which are symbolic links
+* [NEW] deploy_odoo: action what lists the repositories that clone would use, extra
+  repositories of -x switch included
+* [FIX] deploy_odoo, wget_odoo_repositories: repository mgmtsystem removed, it is the old
+  name of management-system
+* [IMP] deploy_odoo: default branch is 20.0 for amend, clone, new-branch and what
+* [NEW] deploy_odoo: -x enterprise clones the private repository odoo/enterprise via git
+  protocol; it must be explicitly required, -x all does not include it
+* [FIX] deploy_odoo: extra repository credit replaced by credit-control, maintainer
+  removed because it does not exist, removed -x values without repositories
+* [FIX] deploy_odoo: -T switch did not simulate git clone, remote branch was not found
+
 2.1.2 (2026-12-24)
 ~~~~~~~~~~~~~~~~~~
 
