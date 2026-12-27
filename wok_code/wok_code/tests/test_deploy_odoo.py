@@ -16,7 +16,7 @@ from z0lib import z0lib
 from zerobug import z0test
 
 
-__version__ = "2.1.3"
+__version__ = "2.1.4"
 
 MODULE_ID = "wok_code"
 TEST_FAILED = 1
@@ -365,6 +365,55 @@ class RegressionTest:
             self.assertEqual(self.read_file(dirty, "file.txt"), "second")
             self.assertEqual(self.git(dirty, "show stash@{0}:file.txt"), "mine")
             self.find_cmd_in_stdout("dirty: changes made on branch 12.0", stdout)
+        finally:
+            shutil.rmtree(root)
+
+    def test_11_update_addons_conf(self):
+        root = os.path.realpath(tempfile.mkdtemp())
+        ee_repos = ["enterprise", "oca-pr", "ridix", "ridix-common"]
+        try:
+            odoo_root = self.build_git_env(root, ee_repos + ["account", "web"])
+            for name, is_ee in (("odoo12.conf", False), ("odoo12-ee.conf", True)):
+                config = os.path.join(root, name)
+                with open(config, "w") as fd:
+                    fd.write("[options]\naddons_path = /tmp\n")
+                cmd = "%s %s status -A -p %s -c %s" % (
+                    sys.executable,
+                    os.path.join(self.rundir, "scripts", "deploy_odoo.py"),
+                    odoo_root,
+                    config,
+                )
+                sts, stdout, stderr = z0lib.os_system_traced(cmd, rtime=False)
+                self.assertEqual(sts, 0, msg_info=cmd)
+                content = self.read_file(root, name)
+                paths = re.search("addons_path *= *(.*)", content).group(1).split(",")
+                self.assertTrue(os.path.join(odoo_root, "web") in paths)
+                for repo in ee_repos:
+                    self.assertEqual(
+                        os.path.join(odoo_root, repo) in paths,
+                        is_ee,
+                        msg_info="%s in %s" % (repo, name),
+                    )
+                # Odoo, then oca-pr, then the other repositories
+                repos = [
+                    os.path.basename(x)
+                    for x in paths
+                    if os.path.dirname(x) == odoo_root and not x.endswith("/addons")
+                ]
+                self.assertEqual(
+                    repos,
+                    (
+                        ["oca-pr", "account", "enterprise"]
+                        + ["ridix", "ridix-common", "web"]
+                        if is_ee
+                        else ["account", "web"]
+                    ),
+                    msg_info="order in %s" % name,
+                )
+                self.assertTrue(
+                    paths.index(os.path.join(odoo_root, "addons"))
+                    < paths.index(os.path.join(odoo_root, repos[0]))
+                )
         finally:
             shutil.rmtree(root)
 

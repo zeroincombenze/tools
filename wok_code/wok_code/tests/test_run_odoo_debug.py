@@ -14,7 +14,7 @@ from z0lib import z0lib
 from zerobug import z0test, z0testodoo
 
 
-__version__ = "2.1.3"
+__version__ = "2.1.4"
 
 MODULE_ID = "wok_code"
 TEST_FAILED = 1

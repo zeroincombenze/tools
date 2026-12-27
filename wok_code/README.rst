@@ -196,9 +196,13 @@ Current version via Git
 ChangeLog History
 -----------------
 
-2.1.3 (2026-12-26)
+2.1.3 (2026-12-27)
 ~~~~~~~~~~~~~~~~~~
 
+* [IMP] deploy_odoo: -A switch ignores the repositories enterprise, ridix, ridix-common
+  and oca-pr (or pr-oca) if the configuration file name does not end with -ee.conf
+* [IMP] deploy_odoo: -A switch writes oca-pr (or pr-oca) before the other repositories,
+  just after Odoo, in the -ee.conf configuration file
 * [FIX] deploy_odoo update: failed git pull was hidden and exit code was 0; now git
   message is shown, failed repositories are listed at the end and exit code is 1
 * [FIX] deploy_odoo update: final table shows the repositories after pull
