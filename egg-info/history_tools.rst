@@ -1,3 +1,10 @@
+2.0.11 (2026-12-26)
+~~~~~~~~~~~~~~~~~~~
+
+* [IMP] settle_oca_repos.sh: stock-logistics-workflow replaced by OCA repository
+* [IMP] settle_oca_repos.sh: reporting-engine replaced by OCA repository
+* [IMP] settle_oca_repos.sh: account-closing replaced by OCA repository
+
 2.0.10 (2026-12-25)
 ~~~~~~~~~~~~~~~~~~~
 

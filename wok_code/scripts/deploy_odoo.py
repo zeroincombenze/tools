@@ -33,7 +33,7 @@ except ImportError:
     from clodoo import build_odoo_param
 
 
-__version__ = "2.1.2"
+__version__ = "2.1.3"
 
 MANIFEST_FILES = ["__manifest__.py", "__openerp__.py"]
 
@@ -54,6 +54,8 @@ ODOO_VALID_VERSIONS = (
     "7.0",
     "6.1",
 )
+# Branch used by amend, clone, new-branch and what, when -b switch is missing
+DEFAULT_BRANCH = "20.0"
 
 XTRA_PREFIX = [
     "apps",
@@ -64,18 +66,14 @@ XTRA_PREFIX = [
     "credit",
     "ddmrp",
     "edi",
+    "enterprise",
     "field",
     "hr",
     "intrastat",
-    "l10n",
-    "maintainer",
     "manufacture",
     "mis-builder",
-    "oca",
-    "odoo",
     "operating",
     "project",
-    "vertical",
     "website",
 ]
 EXTRA_REPO = [
@@ -84,14 +82,14 @@ EXTRA_REPO = [
     "automation",
     "community-data-files",
     "connector",
-    "credit",
+    "credit-control",
     "ddmrp",
     "edi",
     "edi-framework",
+    "enterprise",
     "field-service",
     "hr",
     "intrastat-extrastat",
-    "maintainer",
     "manufacture",
     "manufacture-reporting",
     "mis-builder",
@@ -100,6 +98,9 @@ EXTRA_REPO = [
     "project-reporting",
     "website",
 ]
+# Private repositories of Odoo S.A.: they are cloned from odoo organization via git
+# protocol and they must be explicitly required, "all" does not include them
+ODOO_PRIVATE_REPO = ["enterprise"]
 
 ODOO_VALID_GITORGS = ("oca", "librerp", "zero", "essetech")
 
@@ -144,7 +145,6 @@ DEFAULT_REPO = [
     "management-system",
     "margin-analysis",
     "marketplace",
-    "mgmtsystem",
     "multi-company",
     "OCB",
     # "odoo",
@@ -246,6 +246,7 @@ FMT_PARAMS = {
     "dif_branch": "%(dif_branch)-10.10s",
     "git_org": "%(git_org)-14.14s",
     "git_url": "%(git_url)-64.64s",
+    "group": "%(group)-12.12s",
     "last_date": "%(last_date)-12.12s",
     "path": "%(path)-56.56s",
     "repo": "%(repo)-30.30s",
@@ -352,6 +353,10 @@ class OdooDeploy(object):
                     with open(tpath, "r") as fd:
                         stdout = fd.read()
                     return 0, stdout, ""
+            elif cmd.startswith("git ls-remote --heads "):
+                # Simulate that the required branch exists in the remote repository
+                z0lib.run_traced(cmd, verbose=verbose, dry_run=True, disable_alias=True)
+                return 0, "0000000\trefs/heads/%s\n" % cmd.split()[-1], ""
         elif cmd.startswith("git ls-remote") or (
                 cmd in ("git remote -v", "git branch") and pth.isdir(".git")):
             # Avoid github lock due excessive download rate
@@ -419,6 +424,7 @@ class OdooDeploy(object):
             "status",
             "update",
             "unstaged",
+            "what",
         ):
             raise NotImplementedError("No valid action issued!")
         if (
@@ -427,17 +433,24 @@ class OdooDeploy(object):
             and (not opt_args.target_path and not opt_args.config)
         ):
             opt_args.target_path = "./"
-        if opt_args.action in ("clone", "amend") and not opt_args.repos:
+        if opt_args.action in ("clone", "amend", "what") and not opt_args.repos:
             opt_args.repos = DEFAULT_REPO[:]
             if opt_args.extra_repo:
                 prefixes = tuple(opt_args.extra_repo.split(","))
                 opt_args.repos += [
                     repo
                     for repo in EXTRA_REPO
-                    if ("all" in prefixes or repo.startswith(prefixes))
+                    if (
+                        repo.startswith(prefixes)
+                        or ("all" in prefixes and repo not in ODOO_PRIVATE_REPO)
+                    )
                     and repo not in opt_args.repos
                 ]
-        if opt_args.repos and not opt_args.target_path:
+        if (
+            opt_args.repos
+            and not opt_args.target_path
+            and opt_args.action != "what"
+        ):
             raise ReferenceError(
                 "No path issued for declared repository %s!" % opt_args.repos
             )
@@ -470,12 +483,12 @@ class OdooDeploy(object):
             )
         if opt_args.clean_repo and opt_args.action != "update":
             raise NotImplementedError("You can clean repo only under update action!")
-        if opt_args.action in ("clone", "amend") and not opt_args.odoo_branch:
-            print("***** Missing Odoo branch: 17.0 will be used!")
-            opt_args.odoo_branch = "17.0"
-        elif opt_args.action == "new-branch" and not opt_args.odoo_branch:
-            print("***** Missing Odoo branch: 18.0 will be used!")
-            opt_args.odoo_branch = "18.0"
+        if (
+            opt_args.action in ("clone", "amend", "new-branch", "what")
+            and not opt_args.odoo_branch
+        ):
+            print("***** Missing Odoo branch: %s will be used!" % DEFAULT_BRANCH)
+            opt_args.odoo_branch = DEFAULT_BRANCH
 
         self.opt_args = opt_args
         self.addons_path = self.repo_list = []
@@ -510,8 +523,8 @@ class OdooDeploy(object):
         default_git_org = os.environ.get("ODOO_GIT_ORGID", "oca")
         # ODOO_GIT_ORGID may hold a shell regex like "(zero|oca)": keep 1st term
         default_git_org = re.sub(r"[()]", "", default_git_org.split("|")[0])
-        print("***** Missing git orgs: %s will be used!" % default_git_org)
         if not self.opt_args.git_orgs:
+            print("***** Missing git orgs: %s will be used!" % default_git_org)
             self.opt_args.git_orgs = [default_git_org]
         if not self.opt_args.use_git:
             # Default git organization is cloned via git protocol, not https
@@ -537,6 +550,16 @@ class OdooDeploy(object):
             self.sort_repo_list()
         else:
             self.load_all_repos_from_github()
+
+    def _init_what(self):
+        self._init_clone()
+        for repo in self.repo_list:
+            # Same organization and URL used by clone
+            self.set_default_repo_info(
+                repo,
+                self.get_clone_git_org(repo, self.opt_args.git_orgs[0]),
+                self.opt_args.odoo_branch,
+            )
 
     def _init_git_push(self):
         self.get_addons_from_config_file()
@@ -697,7 +720,7 @@ class OdooDeploy(object):
         if not url:
             url = DEFAULT_DATA.get(hash_key, {}).get("URL")
         if not url:
-            if git_org in self.opt_args.use_git:
+            if git_org in self.opt_args.use_git or repo in ODOO_PRIVATE_REPO:
                 url = "git@github.com:%s" % REPO_NAMES.get(git_org, git_org)
             else:
                 url = "https://github.com/%s" % REPO_NAMES.get(git_org, git_org)
@@ -1278,7 +1301,7 @@ class OdooDeploy(object):
         for alt_branch in [branch] + alt_branches:
             if not alt_branch:
                 opts = ""
-            elif git_url.startswith("git"):
+            elif git_url.startswith("git") and repo not in ODOO_PRIVATE_REPO:
                 opts = "-b %s" % alt_branch
             elif compact:
                 opts = "-b %s --depth=1 --single-branch" % alt_branch
@@ -1338,36 +1361,131 @@ class OdooDeploy(object):
         return any(
             ln and not ln.startswith("??") for ln in stdout.split("\n"))
 
+    def print_git_error(self, repo, stdout, stderr):
+        """Print the message of a failed git command, without the git hints"""
+        print("***** %s:" % repo)
+        for ln in (stdout + "\n" + stderr).split("\n"):
+            if ln.strip() and not ln.startswith("hint:"):
+                print("      %s" % ln)
+
+    def git_stash_save(self, repo):
+        """Stash local changes, if any
+
+        Returns:
+            tuple: status (0 means no error), True if a new stash was created
+        """
+        if not self.git_is_dirty():
+            return 0, False
+        # "git stash" may succeed with nothing saved (i.e. submodule changes): then
+        # "git stash pop" would restore an old stash of the user
+        cmd = "git rev-parse --quiet --verify refs/stash"
+        old_stash = self.run_traced(cmd, verbose=False)[1]
+        sts, stdout, stderr = self.run_traced("git stash")
+        if sts != 0:
+            self.print_git_error(repo, stdout, stderr)
+            return sts, False
+        return 0, self.run_traced(cmd, verbose=False)[1] != old_stash
+
+    def git_stash_restore(self, repo):
+        """Restore the changes saved by git_stash_save
+
+        On conflict the working tree is cleaned, in order to not leave conflict
+        markers in the source code; git keeps the stash, so nothing is lost.
+        """
+        sts, stdout, stderr = self.run_traced("git stash pop")
+        if sts != 0:
+            self.print_git_error(repo, stdout, stderr)
+            self.run_traced("git reset --hard HEAD")
+            print("***** %s: local changes conflict, they are kept in git stash" % repo)
+        return sts
+
+    def git_switch_branch(self, repo, branch):
+        """Checkout an existing local branch or create it from origin/<branch>"""
+        sts = self.run_traced(
+            "git rev-parse --quiet --verify refs/heads/%s" % branch, verbose=False
+        )[0]
+        if sts == 0:
+            cmds = ["git checkout %s" % branch]
+        else:
+            # Repository may be cloned with --single-branch: declare full refspec
+            shallow = self.run_traced(
+                "git rev-parse --is-shallow-repository", verbose=False
+            )[1]
+            cmds = [
+                "git fetch %sorigin +refs/heads/%s:refs/remotes/origin/%s"
+                % ("--depth=1 " if shallow.strip() == "true" else "", branch, branch),
+                "git checkout -b %s refs/remotes/origin/%s" % (branch, branch),
+            ]
+        for cmd in cmds:
+            sts, stdout, stderr = self.run_traced(cmd)
+            if sts != 0:
+                self.print_git_error(repo, stdout, stderr)
+                break
+        return sts
+
     def git_pull(self, repo, tgtdir=None, branch=None):
+        """Update repository from origin, only by fast-forward
+
+        Returns:
+            tuple: status (0 means no error), reason of the failure
+        """
         tgtdir = self.get_path_of_repo(repo, root_path=tgtdir)
         repo_branch = self.repo_info[repo]["BRANCH"]
         branch = branch or self.opt_args.odoo_branch or repo_branch
+        if pth.islink(tgtdir):
+            print("***** %s is a symbolic link: not updated" % repo)
+            return 0, ""
         if os.getcwd() != tgtdir:
             self.run_traced("cd %s" % tgtdir)
-        if pth.islink(tgtdir):
-            return self.get_remote_info(short=True)
-        if self.git_is_dirty():
-            cmd = "git stash"
-            self.run_traced(cmd, verbose=False)
-            sleep(1)
-        alt_branches = self.get_alt_branches(branch, master_branch=self.master_branch)
-        if repo_branch != branch and not self.opt_args.continue_after_error:
-            if (
-                repo_branch not in alt_branches
-                and branch not in alt_branches
-                and not self.opt_args.force
-            ):
-                if not self.ask_4_confirm(
-                    "Current branch %s is different from required branch  %s!"
-                    % (repo_branch, branch),
-                    "Do checkout %s? " % branch,
-                ):
-                    return 1, repo_branch
-            sts = self.git_checkout(repo, tgtdir, branch)
+        switch = repo_branch != branch
+        if switch and not self.opt_args.force:
+            alt_branches = self.get_alt_branches(
+                branch, master_branch=self.master_branch
+            )
+            if repo_branch not in alt_branches and branch not in alt_branches:
+                title = (
+                    "%s: current branch %s is different from required branch %s!"
+                    % (
+                        repo,
+                        repo_branch,
+                        branch,
+                    )
+                )
+                if self.opt_args.continue_after_error and not self.opt_args.assume_yes:
+                    # Unattended execution: do not wait for an answer
+                    print(title)
+                    return 1, "current branch is %s" % repo_branch
+                if not self.ask_4_confirm(title, "Do checkout %s? " % branch):
+                    return 1, "current branch is %s" % repo_branch
+        sts, stashed = self.git_stash_save(repo)
+        if sts != 0:
+            return sts, "cannot stash local changes"
+        if switch:
+            sts = self.git_switch_branch(repo, branch)
             if sts != 0:
-                return sts, repo_branch
-        cmd = "git pull origin %s" % branch
-        return self.run_traced(cmd)[0], repo_branch
+                if stashed:
+                    self.git_stash_restore(repo)
+                return sts, "cannot checkout %s" % branch
+        reason = ""
+        sts, stdout, stderr = self.run_traced("git pull --ff-only origin %s" % branch)
+        if sts != 0:
+            self.print_git_error(repo, stdout, stderr)
+            reason = "git pull failed"
+            sts1, stdout, stderr = self.run_traced(
+                "git ls-remote --heads origin %s" % branch, verbose=False
+            )
+            if sts1 != 0:
+                reason = "remote repository not available"
+            elif not stdout.strip():
+                reason = "no branch %s in remote repository" % branch
+        if stashed and switch:
+            print(
+                "***** %s: changes made on branch %s are kept in git stash"
+                % (repo, repo_branch)
+            )
+        elif stashed and self.git_stash_restore(repo) != 0 and sts == 0:
+            sts, reason = 1, "updated, but local changes are in git stash"
+        return sts, reason
 
     def git_push_new_branch(self, tgtdir):
         if pth.islink(tgtdir):
@@ -1595,6 +1713,17 @@ class OdooDeploy(object):
             self.git_push_new_branch(tgtdir)
         return sts, self.opt_args.odoo_branch
 
+    def action_what(self):
+        """Show the repositories that clone would use; network is not accessed"""
+        self.action_status()
+        print("Repositories...............: %d" % len(self.repo_list))
+        if len(self.opt_args.git_orgs) > 1:
+            print(
+                "Git organizations..........: %s (searched in this order)"
+                % ",".join(self.opt_args.git_orgs)
+            )
+        return 0
+
     def action_list(self):
         return self.action_status()
 
@@ -1604,7 +1733,8 @@ class OdooDeploy(object):
         else:
             target_path = self.target_path
         print("Odoo main version..........: %s" % self.master_branch)
-        print("Odoo root path.............: %s" % target_path)
+        if target_path:
+            print("Odoo root path.............: %s" % target_path)
         if self.opt_args.config:
             print("Odoo configuration file....: %s" % self.opt_args.config)
         fmt_list = format.split(",") if format else self.opt_args.format.split(",")
@@ -1626,6 +1756,7 @@ class OdooDeploy(object):
                 "dif_branch": repo_branch if repo_branch != self.master_branch else "",
                 "git_org": self.repo_info[repo]["GIT_ORG"],
                 "git_url": self.repo_info[repo]["URL"],
+                "group": self.get_repo_group(repo),
                 "last_date": self.repo_info[repo]["LAST_DATE"],
                 "path": self.repo_info[repo]["PATH"],
                 "repo": "odoo" if repo == "OCB" and git_org == "odoo" else repo,
@@ -1642,6 +1773,25 @@ class OdooDeploy(object):
             print()
             print(",".join(self.addons_path))
         return 0
+
+    def get_clone_git_org(self, repo, git_org):
+        """Return the organization to clone from: Odoo S.A. repositories are forced"""
+        if repo in ODOO_PRIVATE_REPO or (
+            repo == "OCB" and not self.opt_args.keep_root_owner
+        ):
+            return "odoo"
+        return git_org
+
+    @staticmethod
+    def get_repo_group(repo):
+        """Return "default" or the value of -x switch which selects the repository"""
+        if repo in DEFAULT_REPO:
+            return "default"
+        if repo in EXTRA_REPO:
+            for prefix in XTRA_PREFIX:
+                if repo.startswith(prefix):
+                    return prefix
+        return ""
 
     def action_clone_1_repo(self, repo, branch=None, tgtdir=None, master_branch=None):
         branch = branch or self.opt_args.odoo_branch
@@ -1671,8 +1821,7 @@ class OdooDeploy(object):
                 cmd = "rm -fR %s" % tgtdir
                 self.run_traced(cmd)
         for git_org in self.opt_args.git_orgs:
-            if repo == "OCB" and not self.opt_args.keep_root_owner:
-                git_org = "odoo"
+            git_org = self.get_clone_git_org(repo, git_org)
             self.set_default_repo_info(repo, git_org, branch)
             sts, remote_branch = self.git_clone(
                 self.repo_info[repo]["URL"],
@@ -1752,6 +1901,7 @@ class OdooDeploy(object):
 
     def action_download_or_pull_repo(self):
         sts = 0
+        failed = []
         if not self.opt_args.verbose:
             # These info will be printed at the end by action_status
             print("Odoo main version..........: %s" % self.master_branch)
@@ -1773,27 +1923,30 @@ class OdooDeploy(object):
                 if self.opt_args.verbose:
                     print(" ... pulling %s/%s" % (self.repo_info[repo]["URL"],
                                                   self.repo_info[repo]["BRANCH"]))
-                sts = self.git_pull(repo)[0]
-                if sts:
-                    sts, stdout, stderr = self.run_traced(
-                        "git ls-remote --heads %s %s" % (
-                            self.repo_info[repo]["URL"],
-                            self.repo_info[repo]["BRANCH"]))
-                    if sts:
-                        print("*** Remote repository %s/%s no more available"
-                              % (self.repo_info[repo]["URL"],
-                                 self.repo_info[repo]["BRANCH"]))
+                sts1, reason = self.git_pull(repo)
+                if sts1:
+                    # Go on with other repositories: failures are listed at the end
+                    failed.append((repo, reason))
+                if not self.opt_args.dry_run:
+                    # Information were loaded before pull
+                    self.load_repo_info(self.get_path_of_repo(repo), repo)
             elif self.opt_args.action == "merge":
                 sts = self.git_merge(repo)[0]
             else:
                 raise IndexError("")
             if sts != 0 and not self.opt_args.continue_after_error:
                 break
+        if failed:
+            sts = 1
         if sts == 0:
             if self.opt_args.verbose and self.addons_path:
                 print("addons_path = %s" % ",".join(self.addons_path))
         if self.opt_args.verbose:
             self.action_status()
+        if failed:
+            print("***** %d repositories with errors:" % len(failed))
+            for repo, reason in failed:
+                print("      %s: %s" % (repo, reason))
         # Avoid github lock due excessive download rate
         sleep(2)
         return sts
@@ -1852,8 +2005,8 @@ def main(cli_args=None):
         "-b",
         "--odoo-branch",
         dest="odoo_branch",
-        # default="17.0",
-        help="Odoo version to manage",
+        help="Odoo version to manage (default %s for amend, clone, new-branch, what)"
+        % DEFAULT_BRANCH,
     )
     parser.add_argument(
         "-C",
@@ -1880,7 +2033,7 @@ def main(cli_args=None):
         "--format",
         help=(
             "When status, use 1 or + of "
-            "branch,brief,dif_branch,git_org,git_url,last_date,path,repo,stash,"
+            "branch,brief,dif_branch,git_org,git_url,group,last_date,path,repo,stash,"
             "stash_info,stage,status,sts,upstream"
         ),
     )
@@ -1969,7 +2122,8 @@ def main(cli_args=None):
     parser.add_argument(
         "-x",
         "--extra-repo",
-        help="may be: all,%s" % ",".join(XTRA_PREFIX),
+        help="may be: all,%s (all does not include enterprise)"
+        % ",".join(XTRA_PREFIX),
     )
     parser.add_argument(
         "-y",
@@ -1980,12 +2134,15 @@ def main(cli_args=None):
     parser.add_argument(
         "action",
         nargs="?",
-        help="May be clone,git-push,list,merge,new-branch,status,unstaged,update",
+        help="May be amend,clone,git-push,list,merge,new-branch,status,unstaged,"
+        "update,what; what lists the repositories that clone would use, -x included",
     )
     opt_args = parser.parse_args(cli_args)
     if not opt_args.format:
         if opt_args.action == "list":
             opt_args.format = "repo,branch,git_url,path"
+        elif opt_args.action == "what":
+            opt_args.format = "repo,group,branch,git_org,git_url"
         else:
             opt_args.format = "repo,branch,git_org,last_date,stage,stash,brief"
     odoo_down = True
@@ -2002,7 +2159,10 @@ def main(cli_args=None):
         paths = [info["PATH"] for info in deploy.repo_info.values()]
         if not is_odoo_down(paths, dry_run=dry_run) and not dry_run:
             return 1
-    if opt_args.action == "list":
+    if opt_args.action == "what":
+        # Read only action: never update configuration file
+        return deploy.action_what()
+    elif opt_args.action == "list":
         sts = deploy.action_list()
     elif opt_args.action in ("status", "unstaged"):
         sts = deploy.action_status()
