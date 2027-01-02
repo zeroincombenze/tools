@@ -40,14 +40,76 @@ EOT
 run_actions() {
     # $1=odoo_root $2=branch
     replace_repo "$1" "$2" web
+    replace_repo "$1" "$2" account-analytic
     replace_repo "$1" "$2" account-budgeting
     replace_repo "$1" "$2" account-reconcile
     replace_repo "$1" "$2" webkit-tools
     replace_repo "$1" "$2" manufacture
-    replace_repo "$1" "$2" stock-logistics-workflow
+    # replace_repo "$1" "$2" stock-logistics-workflow
     replace_repo "$1" "$2" reporting-engine
     replace_repo "$1" "$2" account-closing
+    replace_repo "$1" "$2" account-consolidation
+    replace_repo "$1" "$2" account-fiscal-rule
+    replace_repo "$1" "$2" apps-store
+    replace_repo "$1" "$2" brand
+    replace_repo "$1" "$2" business-requirement
+    replace_repo "$1" "$2" calendar
+    replace_repo "$1" "$2" community-data-files
+    replace_repo "$1" "$2" cim
+    replace_repo "$1" "$2" credit-control
+    replace_repo "$1" "$2" currency
+    replace_repo "$1" "$2" data-protection
+    replace_repo "$1" "$2" ddmrp
+    replace_repo "$1" "$2" dms
+    replace_repo "$1" "$2" donation
+    replace_repo "$1" "$2" e-commerce
+    replace_repo "$1" "$2" e-learning
+    replace_repo "$1" "$2" edi
+    replace_repo "$1" "$2" edi-framework
+    replace_repo "$1" "$2" event
+    replace_repo "$1" "$2" geospatial
+    replace_repo "$1" "$2" helpdesk
+    replace_repo "$1" "$2" hr
+    replace_repo "$1" "$2" infrastructure
+    replace_repo "$1" "$2" iot
+    replace_repo "$1" "$2" knowledge
+    replace_repo "$1" "$2" maintenance
+    replace_repo "$1" "$2" manufacture-reporting
+    replace_repo "$1" "$2" margin-analysis
+    replace_repo "$1" "$2" mis-builder
+    replace_repo "$1" "$2" mis-builder-contrib
+    replace_repo "$1" "$2" multi-company
+    replace_repo "$1" "$2" product-attribute
+    replace_repo "$1" "$2" product-kitting
+    replace_repo "$1" "$2" product-pack
+    replace_repo "$1" "$2" product-variant
+    replace_repo "$1" "$2" project-reporting
+    replace_repo "$1" "$2" purchase-reporting
+    replace_repo "$1" "$2" queue
+    replace_repo "$1" "$2" report-print-send
+    replace_repo "$1" "$2" sale-financial
+    replace_repo "$1" "$2" sale-reporting
+    replace_repo "$1" "$2" search-engine
+    replace_repo "$1" "$2" server-auth
+    replace_repo "$1" "$2" server-backend
+    replace_repo "$1" "$2" server-brand
+    replace_repo "$1" "$2" server-env
+    replace_repo "$1" "$2" server-tools
+    replace_repo "$1" "$2" server-ux
+    replace_repo "$1" "$2" social
+    replace_repo "$1" "$2" stock-logistics-barcode
+    replace_repo "$1" "$2" stock-logistics-reporting
+    replace_repo "$1" "$2" stock-logistics-tracking
+    replace_repo "$1" "$2" stock-logistics-transport
+    replace_repo "$1" "$2" stock-logistics-warehouse
+    replace_repo "$1" "$2" storage
+    replace_repo "$1" "$2" timesheet
+    replace_repo "$1" "$2" webhook
+    replace_repo "$1" "$2" website
+    replace_repo "$1" "$2" wms
     replace_repo "$1" "$2" mgmtsystem management-system
+    # Until Odoo 11.0 the current partner-contact repository is kept
+    [[ ${2%%.*} -ge 12 ]] && replace_repo "$1" "$2" partner-contact
     rename_repo "$1" web_help web-help
 }
 

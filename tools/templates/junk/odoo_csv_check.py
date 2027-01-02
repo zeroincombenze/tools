@@ -6,6 +6,9 @@
 
 I file hanno nome  {NOME}_[0|1]_{YYYYmmdd}_{HHMM}.csv  con separatore "|";
 per ogni {NOME} viene esaminato solo il file più recente.
+I file di [lookup_only] e i loro elenchi di valori possono essere Excel (.xlsx,
+.xlsm: primo foglio, serve openpyxl); a parità di data il file Excel prevale
+sul .csv.
 
 Le relazioni tra nomi esterni e nomi Odoo vengono da tre file:
 - dirmap: {NOME} file -> modello Odoo, colonna chiave (counterpart_pk)
@@ -51,7 +54,7 @@ try:  # facoltativo: verifica delle partite IVA estere
 except ImportError:
     get_cc_module = None
 
-__version__ = "18.0.0.1.15"
+__version__ = "18.0.0.1.16"
 
 # Nome file conforme alla specifica (il separatore prima della data può
 # essere "_" o "-"); i nomi che non lo rispettano vengono segnalati.
@@ -63,6 +66,12 @@ STRICT_PATTERN = re.compile(
 DEFAULT_PATTERN = (
     r"^(?P<name>.+?)(_[01])?([-_](?P<date>\d{8})(_(?P<time>\d{4}))?)?\.csv$"
 )
+# File dati Excel, ammessi solo per i {NOME} di [lookup_only]; .xls è
+# riconosciuto per segnalare che va convertito
+EXCEL_EXT = (".xlsx", ".xlsm", ".xls")
+EXCEL_ERRORS = (SystemExit, zipfile.BadZipFile)  # file Excel non leggibile
+# Codice Embyon: lettera e numero, riempito con spazi (G    32) o zeri (G00032)
+RE_PADDED_CODE = re.compile(r"^([A-Za-z])[ 0]*(\d+)$")
 RE_INTEGER = re.compile(r"^[+-]?\d+$")
 RE_FLOAT = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 RE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -446,10 +455,46 @@ class Config:
         if cp.has_section("lookup_only"):
             for key, value in cp.items("lookup_only"):
                 name, _sep, col = key.rpartition(".")
-                source, sep, target = value.partition(":")
-                if name and col and source.strip():
-                    self.lookup_only.setdefault(name, []).append(
-                        (col, source.strip(), target.strip() if sep else None))
+                # una regola, oppure più righe COLONNA=valore -> regola
+                for line in value.splitlines() if "->" in value else [value]:
+                    cond, arrow, rule = line.partition("->")
+                    if arrow:
+                        cond_col, _sep, cond_value = cond.partition("=")
+                        cond = (cond_col.strip(), unquote(cond_value))
+                    else:
+                        cond, rule = None, line
+                    source, sep, target = rule.partition(":")
+                    if name and col and source.strip():
+                        self.lookup_only.setdefault(name, []).append((
+                            col, source.strip(), target.strip() if sep else None,
+                            cond))
+        # {NOME} ammessi anche in formato Excel: file di [lookup_only] ed
+        # elenchi di valori, senza distinzione maiuscole/minuscole
+        self.excel_names = {name.lower() for name in self.lookup_only} | {
+            source.lower() for rules in self.lookup_only.values()
+            for _col, source, target, _cond in rules if target is not None}
+        # [lookup_padding] {NOME} = colonne con codici lettera + numero da
+        # confrontare senza gli spazi o gli zeri di riempimento
+        self.lookup_padding = {}
+        if cp.has_section("lookup_padding"):
+            for name, cols in cp.items("lookup_padding"):
+                self.lookup_padding[name] = split_list(cols)
+        # [lookup_optional] {NOME} = colonne di [lookup_only] che possono essere
+        # vuote: viene verificato solo il valore presente
+        self.lookup_optional = {}
+        if cp.has_section("lookup_optional"):
+            for name, cols in cp.items("lookup_optional"):
+                self.lookup_optional[name] = split_list(cols)
+        # [lookup_ignore] {NOME}.colonna = pattern (glob) dei valori di
+        # [lookup_only] da non verificare, senza distinzione maiuscole/minuscole
+        self.lookup_ignore = {}
+        if cp.has_section("lookup_ignore"):
+            for key, value in cp.items("lookup_ignore"):
+                name, _sep, col = key.rpartition(".")
+                if name and col:
+                    self.lookup_ignore[(name, col)] = [
+                        x.upper() for x in split_list(value)
+                    ]
         # [alias] pattern = {NOME} di dirmap: i file il cui {NOME} corrisponde
         # al pattern (glob, come filename_pattern dell'importatore) usano quella
         # mappatura; vale prima di prefix_match
@@ -718,6 +763,59 @@ class Config:
 # ---------------------------------------------------------------------------
 # Mappature (dirmap, mapper) e campi Odoo
 # ---------------------------------------------------------------------------
+def strip_padding(value):
+    """'G    32' e 'G00032' -> 'G32'; gli altri valori restano invariati"""
+    match = RE_PADDED_CODE.match(value)
+    return match.group(1) + match.group(2) if match else value
+
+
+def is_excel(path):
+    return os.path.splitext(path)[1].lower() in EXCEL_EXT
+
+
+def excel_cell(value):
+    """Testo di una cella Excel; i numeri interi senza decimali (100.0 -> 100)"""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def read_excel_rows(path):
+    """Genera (numero riga, valori, None) del primo foglio, come
+    read_data_file: la prima riga non vuota è l'intestazione, le righe vuote
+    sono saltate e le altre hanno tante colonne quante l'intestazione"""
+    if os.path.splitext(path)[1].lower() == ".xls":
+        raise SystemExit(
+            "Formato .xls non supportato: salvare %s come .xlsx"
+            % os.path.basename(path)
+        )
+    try:
+        import openpyxl
+    except ImportError:
+        raise SystemExit(
+            "Per leggere %s serve openpyxl (pip install openpyxl)"
+            % os.path.basename(path)
+        )
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb.worksheets[0]
+        ws.reset_dimensions()  # le dimensioni dichiarate possono essere errate
+        width = 0
+        for rownum, row in enumerate(ws.iter_rows(values_only=True), 1):
+            values = [excel_cell(c) for c in row]
+            if not any(values):
+                continue
+            if not width:
+                while not values[-1]:
+                    values.pop()
+                width = len(values)
+            yield rownum, (values + [""] * width)[:width], None
+    finally:
+        wb.close()
+
+
 def read_table(path, sheet=None, encoding="utf-8-sig"):
     """Restituisce le righe (liste di stringhe) di un file csv o xlsx"""
     ext = os.path.splitext(path)[1].lower()
@@ -928,13 +1026,20 @@ def select_files(cfg):
         path = os.path.join(cfg.data_dir, fn)
         if not os.path.isfile(path):
             continue
-        match = cfg.file_pattern.match(fn)
+        excel = is_excel(fn)
+        # Excel: stesse regole di nome dei .csv
+        match = cfg.file_pattern.match(
+            os.path.splitext(fn)[0] + ".csv" if excel else fn
+        )
+        if excel and (
+                not match or match.group("name").lower() not in cfg.excel_names):
+            continue  # report, origini di [add_missing]...: non da importare
         if not match:
             if fn.lower().endswith(".csv"):
                 skipped.append((fn, "nome non conforme al pattern"))
             continue
         groups = match.groupdict()
-        stamp = (groups.get("date") or "") + (groups.get("time") or "")
+        stamp = ((groups.get("date") or "") + (groups.get("time") or ""), excel)
         name = groups["name"]
         if name in latest:
             old_stamp, old_fn = latest[name]
@@ -983,6 +1088,9 @@ def read_data_file(path, encoding):
     bilanciati. Oltre MAX_RECORD_LINES righe il record viene considerato
     errato (apici non chiusi) e la lettura riprende dalla riga seguente.
     """
+    if is_excel(path):
+        yield from read_excel_rows(path)
+        return
     with open(path, encoding=encoding, newline="") as fd:
         text = fd.read()
     # solo \r\n, \n e \r chiudono una riga (splitlines spezza anche su
@@ -1024,7 +1132,12 @@ def match_header(header, column):
 
 def read_column(path, column, encoding):
     """Valori non vuoti di una colonna di un file csv con separatore | ; ,
-    o tab (il più frequente nella prima riga); None se la colonna manca"""
+    o tab (il più frequente nella prima riga) o Excel; None se la colonna
+    manca"""
+    if is_excel(path):
+        rows = (values for _n, values, _e in read_excel_rows(path))
+        ix = match_header([normalize_header(h) for h in next(rows, [])], column)
+        return None if ix is None else [row[ix] for row in rows if row[ix]]
     with open(path, encoding=encoding, newline="") as fd:
         first = fd.readline()
         fd.seek(0)
@@ -1040,7 +1153,7 @@ def read_column(path, column, encoding):
 def lookup_sources(cfg, files):
     """{NOME} dei file usati come elenco di valori da [lookup_only]"""
     sources = {src for rules in cfg.lookup_only.values()
-               for _col, src, target in rules if target is not None}
+               for _col, src, target, _cond in rules if target is not None}
     return {name for name, path in files.items()
             if name in sources or os.path.basename(path) in sources}
 
@@ -1107,15 +1220,21 @@ class Checker:
             model = self.model_of(name)
             if not model:
                 continue
+            key_cols = self.key_columns(name, model)
+            if not key_cols:
+                continue  # senza colonna chiave il file non fornisce riferimenti
             self._models_with_data.add(model)
             files = self.ref_files.setdefault(model, [])
             files.append(name)  # nome breve: {NOME} senza flag, data e ora
             keys = self.ref_keys.setdefault(model, set())
             own = self.name_keys.setdefault(self.dirmap_of[name][0], set())
-            key_cols = self.key_columns(name, model)
             sep = self.cfg.hierarchy.get(model)
             header = None
-            for _lineno, values, error in read_data_file(path, self.cfg.encoding):
+            try:
+                records = list(read_data_file(path, self.cfg.encoding))
+            except EXCEL_ERRORS:
+                continue  # segnalato da check_file
+            for _lineno, values, error in records:
                 if header is None:
                     header = [normalize_header(h) for h in values]
                     ixs = [header.index(k) for k in key_cols if k in header]
@@ -1985,6 +2104,8 @@ class Checker:
         """Riscrive il file applicando editor(lineno, header, row) -> {colonna:
         nuovo valore} per ogni record; l'originale è copiato in .bak (una
         volta sola). Restituisce il numero di record modificati"""
+        if is_excel(path):
+            return 0  # i file Excel sono solo controllati
         with open(path, encoding=self.cfg.encoding, newline="") as fd:
             text = fd.read()
         eol = "\r\n" if "\r\n" in text else "\n"
@@ -2175,11 +2296,20 @@ class Checker:
         result.issues.extend(self.fix_issues.get(name, []))
         unique = self.cfg.unique_only.get(name) or self.cfg.unique_only.get(key)
         if unique:
-            return self.check_unique(path, unique, result)
+            try:
+                return self.check_unique(path, unique, result)
+            except EXCEL_ERRORS as exc:
+                result.issues.append(Issue("-", "-", "File non leggibile: %s" % exc))
+                return result
         lookup = self.cfg.lookup_only.get(name) or self.cfg.lookup_only.get(key)
         if lookup:
             unique = self.cfg.unique.get(name) or self.cfg.unique.get(key) or []
-            return self.check_lookup(path, lookup, unique, result)
+            try:
+                return self.check_lookup(path, lookup, unique, result)
+            except EXCEL_ERRORS as exc:
+                # Excel illeggibile: errore del file, gli altri si controllano
+                result.issues.append(Issue("-", "-", "File non leggibile: %s" % exc))
+                return result
         if name in self.nonconforming:
             result.issues.append(Issue(
                 "-", "-",
@@ -2278,13 +2408,28 @@ class Checker:
             result.issues.append(Issue("-", "-", "File vuoto"))
         return result
 
-    def lookup_values(self, source, target):
+    def keys_of_files(self, names):
+        """Unione delle chiavi dei soli file indicati ([ref_files])"""
+        cache_key = tuple(names)
+        if cache_key not in self._only_keys:
+            self._only_keys[cache_key] = set().union(
+                *(self.name_keys.get(n, set()) for n in names)
+            )
+        return self._only_keys[cache_key]
+
+    def lookup_values(self, source, target, only=None):
         """Valori validi di una regola di [lookup_only]: colonna target del
-        file source, oppure chiavi del modello source (target None).
+        file source, oppure chiavi del modello source (target None), limitate
+        ai file only se indicati ([ref_files]).
         Restituisce (insieme normalizzato, descrizione) o (None, errore)"""
         if target is None:
             if source not in self._models_with_data:
                 return None, "nessun file dati fornisce le chiavi di %s" % source
+            if only:
+                keys = self.keys_of_files(only)
+                if not keys:
+                    return None, "nessuna chiave in %s" % ", ".join(only)
+                return keys, "%s (%s)" % (", ".join(only), source)
             files = ", ".join(sorted(self.ref_files.get(source, [])))
             return self.ref_keys.get(source, set()), "%s (%s)" % (files, source)
         path = self.files.get(source) or self.lookup_files.get(source)
@@ -2296,8 +2441,16 @@ class Checker:
                      for fn in sorted(os.listdir(self.cfg.data_dir))
                      if fn.lower() == source.lower()), None)
         if not path:
+            # nome con data errata (es. TABSPEDIZIONIERI_0-202610215_1300):
+            # file associato a source da alias o prefisso, come in dirmap
+            named = [n for n in sorted(self.files) if self.dirmap_of[n][0] == source]
+            path = self.files[named[-1]] if named else None
+        if not path:
             return None, "file %s non trovato in %s" % (source, self.cfg.data_dir)
-        values = read_column(path, target, self.cfg.encoding)
+        try:
+            values = read_column(path, target, self.cfg.encoding)
+        except EXCEL_ERRORS as exc:
+            return None, "%s non leggibile: %s" % (os.path.basename(path), exc)
         if values is None:
             return None, "colonna '%s' assente in %s" % (target, os.path.basename(path))
         return ({self.norm_key(v) for v in values},
@@ -2307,14 +2460,44 @@ class Checker:
         """[lookup_only]: i valori delle colonne indicate devono comparire
         nella colonna di un altro file o tra le chiavi di un modello; il file
         non viene controllato in altro modo, salvo le colonne di [unique]"""
+        key = self.dirmap_of[result.name][0]
+        optional = (
+            self.cfg.lookup_optional.get(result.name)
+            or self.cfg.lookup_optional.get(key)
+            or []
+        )
         header = None
         seen = {}  # combinazione normalizzata di [unique] -> prima riga
-        checks = []  # (indice colonna, colonna, valori validi, descrizione)
+        # (indice colonna, colonna, valori validi, descrizione, riempimento,
+        # condizione): condizione = (indice colonna, valore) o None
+        checks = []
+        expected = {}  # (colonna, colonna condizione) -> valori previsti
+        ignored = {
+            rule[0]: self.option(self.cfg.lookup_ignore, result, rule[0]) or []
+            for rule in rules
+        }
         for lineno, values, error in read_data_file(path, self.cfg.encoding):
             if header is None:
                 header = [normalize_header(h) for h in values]
-                for col, source, target in rules:
-                    valid, where = self.lookup_values(source, target)
+                for col, source, target, cond in rules:
+                    if cond:
+                        cond_ix = match_header(header, cond[0])
+                        if cond_ix is None:
+                            result.issues.append(Issue(
+                                lineno, cond[0],
+                                "Colonna della condizione assente nel file: %s "
+                                "non verificabile" % col))
+                            continue
+                        expected.setdefault((col, cond_ix), []).append(cond[1])
+                        cond = (cond_ix, self.norm_key(cond[1]))
+                    only = self.option(self.cfg.ref_files, result, col)
+                    valid, where = self.lookup_values(source, target, only)
+                    allowed = self.option(self.cfg.ref_values, result, col)
+                    if valid is not None and allowed:  # [ref_values]
+                        valid = valid | {self.norm_key(x) for x in allowed}
+                    padded = target in self.cfg.lookup_padding.get(source, [])
+                    if valid is not None and padded:
+                        valid = {strip_padding(v) for v in valid}
                     if valid is None:
                         result.issues.append(Issue(
                             lineno, col, "Valori non verificabili: %s" % where))
@@ -2322,7 +2505,8 @@ class Checker:
                         result.issues.append(Issue(
                             lineno, col, "Colonna da verificare assente nel file"))
                     else:
-                        checks.append((header.index(col), col, valid, where))
+                        checks.append(
+                            (header.index(col), col, valid, where, padded, cond))
                 for col in unique:
                     if col not in header:
                         result.issues.append(Issue(
@@ -2338,11 +2522,28 @@ class Checker:
                     % (len(values), len(header)))]
             else:
                 issues = []
-                for ix, col, valid, where in checks:
+                for (col, cond_ix), allowed in expected.items():
+                    kind = unquote(values[cond_ix])
+                    if self.norm_key(kind) not in map(self.norm_key, allowed):
+                        issues.append(Issue(
+                            lineno, header[cond_ix],
+                            "Valore '%s' non previsto (%s): %s non verificato"
+                            % (kind, ", ".join(allowed), col), value=kind))
+                for ix, col, valid, where, padded, cond in checks:
+                    if cond and self.norm_key(unquote(values[cond[0]])) != cond[1]:
+                        continue
                     value = unquote(values[ix])
+                    if value and any(
+                        fnmatch.fnmatchcase(value.upper(), x) for x in ignored[col]
+                    ):
+                        continue
+                    code = self.norm_key(value)
+                    if padded:
+                        code = strip_padding(code)
                     if not value:
-                        issues.append(Issue(lineno, col, "Valore mancante"))
-                    elif self.norm_key(value) not in valid:
+                        if col not in optional:
+                            issues.append(Issue(lineno, col, "Valore mancante"))
+                    elif code not in valid:
                         issues.append(Issue(
                             lineno, col, "Valore '%s' non trovato in %s"
                             % (value, where), value=value))
@@ -2361,7 +2562,7 @@ class Checker:
         sola, per non perderlo con una seconda esecuzione)"""
         key = self.dirmap_of[result.name][0]
         day = self.cfg.purge.get(result.name) or self.cfg.purge.get(key)
-        if day != date.today().isoformat():
+        if day != date.today().isoformat() or is_excel(result.path):
             return 0
         bad = {i.row for i in result.issues if isinstance(i.row, int)}
         with open(result.path, encoding=self.cfg.encoding, newline="") as fd:
@@ -2566,11 +2767,7 @@ class Checker:
             return None
         only = self.option(self.cfg.ref_files, result, mapping.field)
         if only:  # solo le chiavi dei file indicati in [ref_files]
-            cache_key = tuple(only)
-            if cache_key not in self._only_keys:
-                self._only_keys[cache_key] = set().union(
-                    *(self.name_keys.get(n, set()) for n in only))
-            keys = self._only_keys[cache_key]
+            keys = self.keys_of_files(only)
             sources = only
         else:
             keys = self.ref_keys.get(relation, set())

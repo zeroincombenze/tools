@@ -39,3 +39,7 @@ dirmap,Embyon Ridix,,res.partner.title,TITOLO_CONTATTO,,,,NOME,,Titoli clienti
 dirmap,Embyon Ridix,,uom.uom,UM,,,sync,UM,,Unità di misura
 dirmap,Embyon Ridix,,res.partner.responsible,UTENTI_RESPONSABILI,,,sync,USER,,Utenti responsabili di prodotto per il cliente
 dirmap,Embyon Ridix,,product.product,VARIANTI_BLASER,,,,CODICE_RIDIX,,Varianti dei prodotti Blaser
+dirmap,Embyon Ridix,,sale.order.line,sale_order,,,,,,Righe ordini di vendita (provvisorio: solo verifica riferimenti)
+dirmap,Embyon Ridix,,purchase.order.line,purchase_order,,,,,,Righe ordini di acquisto (provvisorio: solo verifica riferimenti)
+dirmap,Embyon Ridix,,account.move.line,account_move,,,,,,Registrazioni contabili (provvisorio: solo verifica riferimenti)
+dirmap,Embyon Ridix,,account.account,PdC,,,,embyon_code,,Piano dei conti (Excel)
